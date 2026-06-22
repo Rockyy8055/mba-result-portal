@@ -1,0 +1,1115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Proctored Exam</title>
+  <link rel="stylesheet" href="styles.css?v=5" />
+  <style>
+    .wrap { max-width: 1000px; margin: 20px auto; padding: 0 16px; }
+    .heading { font-size: 1.8rem; font-weight: 800; color: #333; text-align: center; margin-bottom: 16px; }
+    .sub { text-align: center; color: #666; margin-bottom: 16px; }
+    .proctor { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+    .side { display:flex; flex-direction:column; }
+    .cam { position: relative; background: #000; border-radius: 10px; overflow: hidden; box-shadow: 0 8px 25px rgba(0,0,0,0.15); }
+    video { width: 100%; height: 100%; display: block; }
+    canvas { position: absolute; inset: 0; pointer-events: none; }
+    .warn { color: #dc3545; font-weight: 700; margin-top: 8px; }
+    .ok { color: #28a745; font-weight: 700; margin-top: 8px; }
+    .suspicious-warning { position: absolute; top: -40px; left: 50%; transform: translateX(-50%); background: #dc3545; color: #fff; padding: 8px 16px; border-radius: 6px; font-weight: 700; font-size: 14px; box-shadow: 0 4px 12px rgba(220,53,69,0.4); z-index: 5; opacity: 0; transition: opacity 0.3s ease; }
+    .suspicious-warning.show { opacity: 1; }
+    .start-btn { margin-top: 10px; padding: 8px 12px; border: none; border-radius: 6px; background: #ff8c00; color: #fff; font-weight: 700; cursor: pointer; display: none; align-self: flex-start; width: auto; }
+    .start-btn[disabled] { opacity: 0.5; cursor: not-allowed; }
+    .exam { display: none; }
+    /* Verify identity UI */
+    .verify-box { display:none; margin-top:10px; display:flex; align-items:center; gap:10px; }
+    .verify-msg { font-weight:700; color:#333; }
+    .tick { width:24px; height:24px; border-radius:50%; border:2px solid #28a745; position:relative; opacity:0; transform:scale(.8); }
+    .tick.show { opacity:1; animation:pop .35s ease forwards; }
+    .tick::after { content:""; position:absolute; left:6px; top:2px; width:7px; height:12px; border:solid #28a745; border-width:0 3px 3px 0; transform:rotate(45deg); }
+    @keyframes pop { from{ transform:scale(.6);} to{ transform:scale(1);} }
+    .grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+    .qbox { background: #fff; border-radius: 10px; box-shadow: 0 8px 25px rgba(0,0,0,0.15); padding: 16px; }
+    .q { font-weight: 800; color: #333; margin-bottom: 12px; font-size: 1.5rem; }
+    .opts { display: grid; gap: 10px; }
+    .opt { padding: 12px 14px; border-radius: 8px; border: none; color: #333; background: #ffffff; cursor: pointer; text-align: left; font-weight: 600; font-size: 1rem; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+    .opt:hover { box-shadow: 0 3px 10px rgba(0,0,0,0.12); }
+    .opt.selected { background: #28a745; color: #fff; box-shadow: 0 3px 10px rgba(0,0,0,0.12); }
+    .meta { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; color: #333; font-weight: 700; }
+    .timer { background: #333; color: #fff; padding: 6px 10px; border-radius: 6px; }
+    .center { text-align: center; }
+    .next-btn { margin-top: 8px; padding: 10px 16px; border: none; border-radius: 6px; background: #ff8c00; color: #fff; font-weight: 700; cursor: pointer; display:none; }
+    .prev-btn { position: fixed; top: 80px; left: 20px; width: 48px; height: 48px; border: none; border-radius: 50%; background: #6c757d; color: #fff; font-size: 20px; cursor: pointer; display:none; align-items:center; justify-content:center; box-shadow:0 2px 8px rgba(0,0,0,0.2); z-index:10; }
+    .prev-btn:hover { background:#5a6268; }
+    /* Mini camera on exam */
+    .mini-cam { position: sticky; top: 8px; margin: 0 auto 10px; width: 260px; height: 180px; background:#000; border-radius:10px; overflow:hidden; box-shadow: 0 8px 25px rgba(0,0,0,0.15); display:none; }
+    .mini-cam.camera-alert { box-shadow: 0 0 0 3px #dc3545, 0 8px 25px rgba(0,0,0,0.15); }
+    .mini-cam video { width:100%; height:100%; display:block; }
+    .mini-cam canvas { position:absolute; inset:0; pointer-events:none; }
+    .exam-camera-warning { display:none; margin: -2px auto 12px; width: min(260px, 100%); color:#dc3545; font-weight:800; text-align:center; }
+    @media (max-width: 860px) { .proctor { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div id="header-placeholder"></div>
+  <script>
+    // Load site header (contains the Exams button)
+    fetch('header.html').then(r=>r.text()).then(html=>{ const el=document.getElementById('header-placeholder'); if(el) el.innerHTML=html; });
+  </script>
+  <div class="wrap">
+    <h1 class="heading" id="examTitle"></h1>
+    <div class="sub" id="examWhen"></div>
+
+    <section class="proctor" id="proctorSection">
+      <div class="cam">
+        <div id="suspiciousWarning" class="suspicious-warning">Suspicious activity detected</div>
+        <video id="video" autoplay playsinline></video>
+        <canvas id="overlay"></canvas>
+      </div>
+      <div class="side">
+        <div id="statusText" class="warn">Allow camera access and align your face to the center.</div>
+        <div id="verifyBox" class="verify-box">
+          <span id="verifyMsg" class="verify-msg">Show your Aadhaar to the camera to start.</span>
+        </div>
+        <button id="startBtn" class="start-btn">Start Exam</button>
+      </div>
+    </section>
+
+    <section class="exam" id="examSection">
+      <div class="mini-cam" id="miniCam">
+        <video id="miniVideo" autoplay playsinline muted></video>
+        <canvas id="miniOverlay"></canvas>
+      </div>
+      <div id="examCameraWarning" class="exam-camera-warning" role="alert">Face not detected</div>
+      <div class="meta">
+        <div id="qProgress"></div>
+        <div class="timer" id="timer">90:00</div>
+      </div>
+      <div class="grid">
+        <div class="qbox">
+          <div class="q" id="questionText"></div>
+          <div class="opts" id="options"></div>
+          <div class="center"><button id="nextBtn" class="next-btn">Next</button></div>
+        </div>
+      </div>
+      <div class="center" id="finishMsg" style="display:none; font-weight:800; color:#28a745; margin-top:12px;">Exam submitted.</div>
+    </section>
+    <button id="prevBtn" class="prev-btn" aria-label="Previous">←</button>
+  </div>
+
+  <div id="footer-placeholder"></div>
+
+  <script>
+    fetch('header.html?v=5').then(r=>r.text()).then(h=>{document.getElementById('header-placeholder').innerHTML=h});
+    fetch('footer.html?v=5').then(r=>r.text()).then(h=>{document.getElementById('footer-placeholder').innerHTML=h});
+
+    const params=new URLSearchParams(location.search);
+    const subject=params.get('subject')||'Exam';
+    const date=params.get('date')||'';
+    const time=params.get('time')||'';
+    function subjectKey(value){ return (value||'').toLowerCase().replace(/\s+/g,' ').trim(); }
+    const EXAM_SCHEDULES = {
+      'data visualization': { startsAt: '2026-06-23T11:00:00', label: 'June 23, 2026 at 11:00 AM' },
+      'ai for business': { startsAt: '2026-06-23T23:45:00', label: 'June 23, 2026 at 11:45 PM' },
+      'financial analytics': { startsAt: '2026-06-23T14:15:00', label: 'June 23, 2026 at 2:15 PM' },
+      'marketing analytics': { startsAt: '2026-06-23T15:30:00', label: 'June 23, 2026 at 3:30 PM' }
+    };
+    EXAM_SCHEDULES['data visualisation'] = EXAM_SCHEDULES['data visualization'];
+    EXAM_SCHEDULES['ai for bussiness'] = EXAM_SCHEDULES['ai for business'];
+    const COMPLETION_SUBJECTS = {
+      'data visualization': 'Data Visualization',
+      'data visualisation': 'Data Visualization',
+      'ai for business': 'AI for Business',
+      'ai for bussiness': 'AI for Business',
+      'financial analytics': 'Financial Analytics',
+      'marketing analytics': 'Marketing Analytics'
+    };
+    function completionSubjectName(value){ return COMPLETION_SUBJECTS[subjectKey(value)] || value; }
+    const examSchedule = EXAM_SCHEDULES[subjectKey(subject)];
+    const examStartsAt = examSchedule ? new Date(examSchedule.startsAt) : null;
+    const TESTING_MODE_OPEN_EXAMS = true;
+    const examLocked = !TESTING_MODE_OPEN_EXAMS && examStartsAt && Date.now() < examStartsAt.getTime();
+    document.getElementById('examTitle').textContent=subject;
+    document.getElementById('examWhen').textContent=[date,time].filter(Boolean).join(' • ');
+
+    const video=document.getElementById('video');
+    const overlay=document.getElementById('overlay');
+    const ctx=overlay.getContext('2d');
+    const statusText=document.getElementById('statusText');
+    const verifyBox=document.getElementById('verifyBox');
+    const verifyMsg=document.getElementById('verifyMsg');
+    const startBtn=document.getElementById('startBtn');
+    const proctorSection=document.getElementById('proctorSection');
+    const examSection=document.getElementById('examSection');
+    const miniCam=document.getElementById('miniCam');
+    const miniVideo=document.getElementById('miniVideo');
+    const miniOverlay=document.getElementById('miniOverlay');
+    const miniCtx=miniOverlay.getContext('2d');
+    const examCameraWarning=document.getElementById('examCameraWarning');
+    const suspiciousWarning=document.getElementById('suspiciousWarning');
+
+    let faceOk=false; let detector=null; let lastOkAt=0; let seenFace=false; let startReady=false; let barcodeDetector=null;
+    let aadhaarHoldStart=0; const REQUIRED_HOLD_MS=5000;
+    let suspiciousWarningTimeout=null;
+    let lastFaceBox=null; let lastFaceTime=0; const MOVEMENT_THRESHOLD=30; // pixels
+    let cameraSetupStarted=false; let cameraLoopStarted=false; let faceStableSince=0;
+    let mediaPipeDetector=null; let detectorMode=''; let detectorReady=false; let detectorUnavailable=false; let detectorLoading=null;
+
+    function showVerifyUI(){ verifyBox.style.display='flex'; }
+    function showSuspiciousWarning(){
+      if(suspiciousWarningTimeout) clearTimeout(suspiciousWarningTimeout);
+      suspiciousWarning.classList.add('show');
+      suspiciousWarningTimeout=setTimeout(()=>{
+        suspiciousWarning.classList.remove('show');
+      }, 5000);
+    }
+    function enableStart(){
+      if(startReady) return;
+      startReady=true;
+      if(statusText){ statusText.style.display='none'; }
+      if(verifyBox){ verifyBox.style.display='none'; }
+      startBtn.style.display='inline-flex';
+      startBtn.disabled=false;
+    }
+
+    function setFaceWarning(show, message){
+      if(!examCameraWarning) return;
+      examCameraWarning.textContent = message || 'Face not detected';
+      examCameraWarning.style.display = show ? 'block' : 'none';
+      if(miniCam) miniCam.classList.toggle('camera-alert', show);
+    }
+
+    function syncCameraOverlay(videoEl, canvasEl){
+      if(!videoEl || !canvasEl || !videoEl.videoWidth || !videoEl.videoHeight) return false;
+      if(canvasEl.width !== videoEl.videoWidth || canvasEl.height !== videoEl.videoHeight){
+        canvasEl.width = videoEl.videoWidth;
+        canvasEl.height = videoEl.videoHeight;
+      }
+      return true;
+    }
+
+    async function ensureFaceDetector(){
+      if(detectorReady || detectorUnavailable) return;
+      if(detectorLoading) return detectorLoading;
+      detectorLoading = (async () => {
+        try{
+          if(window.FaceDetector){
+            detector = new FaceDetector({fastMode:true,maxDetectedFaces:5});
+            detectorMode = 'native';
+            detectorReady = true;
+            return;
+          }
+
+          const vision = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+          const fileset = await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+          mediaPipeDetector = await vision.FaceDetector.createFromOptions(fileset, {
+            baseOptions: {
+              modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite'
+            },
+            runningMode: 'VIDEO',
+            minDetectionConfidence: 0.55
+          });
+          detectorMode = 'mediapipe';
+          detectorReady = true;
+        }catch(e){
+          detectorUnavailable = true;
+          console.warn('Face detection unavailable', e);
+        }
+      })();
+      return detectorLoading;
+    }
+
+    async function detectFaces(videoEl){
+      await ensureFaceDetector();
+      if(!detectorReady) return [];
+      if(detectorMode === 'native'){
+        return detector.detect(videoEl);
+      }
+      const result = mediaPipeDetector.detectForVideo(videoEl, Date.now());
+      return (result.detections || []).map(detection => {
+        const box = detection.boundingBox || {};
+        return {
+          boundingBox: {
+            x: box.originX || 0,
+            y: box.originY || 0,
+            width: box.width || 0,
+            height: box.height || 0
+          }
+        };
+      });
+    }
+
+    async function setupCam(){
+      if(cameraSetupStarted) return;
+      cameraSetupStarted=true;
+      miniCam.style.display='block';
+      setFaceWarning(true);
+      try{
+        const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});
+        video.onloadedmetadata = () => {
+          syncCameraOverlay(video, overlay);
+          // Direct start: no Aadhaar verification
+          enableStart();
+          startCameraLoop();
+        };
+        miniVideo.onloadedmetadata = () => {
+          syncCameraOverlay(miniVideo, miniOverlay);
+          startCameraLoop();
+        };
+        video.srcObject=stream;
+        miniVideo.srcObject=stream;
+        video.play().catch(()=>{});
+        miniVideo.play().catch(()=>{});
+        ensureFaceDetector().then(startCameraLoop);
+        // Fallback: if onloadedmetadata doesn’t fire, enable start after 2s
+        setTimeout(() => { if(!startReady) enableStart(); }, 2000);
+        setTimeout(startCameraLoop, 500);
+      }catch(e){
+        statusText.textContent='Camera permission required.';
+        setFaceWarning(true);
+      }
+    }
+
+    function faceAligned(box,w,h){
+      const cx=w*0.5, cy=h*0.5; const bw=Math.min(w,h)*0.45, bh=Math.min(w,h)*0.45;
+      const bx=box.x+box.width/2, by=box.y+box.height/2;
+      const centered = Math.abs(bx-cx)<bw*0.35 && Math.abs(by-cy)<bh*0.35;
+      const closeEnough = box.width > bw*0.35 && box.width < w*0.75 && box.height > h*0.2;
+      return centered && closeEnough;
+    }
+
+    function startCameraLoop(){
+      if(cameraLoopStarted) return;
+      cameraLoopStarted=true;
+      drawLoop();
+    }
+
+    async function drawLoop(){
+      const examVisible = examSection.style.display === 'block';
+      const activeVideo = examVisible ? miniVideo : video;
+      const activeCanvas = examVisible ? miniOverlay : overlay;
+      const activeCtx = examVisible ? miniCtx : ctx;
+
+      if(!syncCameraOverlay(activeVideo, activeCanvas)){
+        setFaceWarning(true);
+        requestAnimationFrame(drawLoop);
+        return;
+      }
+
+      activeCtx.clearRect(0,0,activeCanvas.width,activeCanvas.height);
+      const w=activeCanvas.width,h=activeCanvas.height;
+      activeCtx.strokeStyle='rgba(255,140,0,0.8)';
+      activeCtx.lineWidth=3;
+      const s=Math.min(w,h)*0.6;
+      activeCtx.strokeRect(w/2-s/2,h/2-s/2,s,s);
+      let faces=[];
+      try{ faces=await detectFaces(activeVideo); }catch(_){ faces=[]; }
+      if(faces.length === 1){
+        const f=faces[0].boundingBox;
+        activeCtx.strokeStyle='rgba(40,167,69,0.9)';
+        activeCtx.strokeRect(f.x,f.y,f.width,f.height);
+        faceOk=faceAligned(f,w,h);
+        seenFace=true;
+        const now = Date.now();
+        let movedTooMuch=false;
+        if(lastFaceBox && now - lastFaceTime < 500){
+          const dx = Math.abs(f.x - lastFaceBox.x) + Math.abs(f.width - lastFaceBox.width);
+          const dy = Math.abs(f.y - lastFaceBox.y) + Math.abs(f.height - lastFaceBox.height);
+          movedTooMuch = dx > MOVEMENT_THRESHOLD || dy > MOVEMENT_THRESHOLD;
+        }
+
+        if(faceOk && !movedTooMuch){
+          if(!faceStableSince) faceStableSince=now;
+          setFaceWarning(now - faceStableSince < 600);
+        } else {
+          faceStableSince=0;
+          setFaceWarning(true);
+        }
+        lastFaceBox = f; lastFaceTime = now;
+      }else{
+        faceOk=false;
+        faceStableSince=0;
+        if(!startReady && !TESTING_MODE_OPEN_EXAMS) startBtn.style.display='none';
+        faces.forEach(face => {
+          const f=face.boundingBox;
+          activeCtx.strokeStyle='rgba(220,53,69,0.9)';
+          activeCtx.strokeRect(f.x,f.y,f.width,f.height);
+        });
+        setFaceWarning(true);
+        lastFaceBox = null;
+      }
+      // No Aadhaar scanning used; Start is already enabled in setupCam
+      // Keep alignment tips for guidance only
+      if(faceOk) { lastOkAt=Date.now(); }
+      requestAnimationFrame(drawLoop);
+    }
+
+    function showLockedExam(){
+      const cam = video.closest('.cam');
+      if(cam) cam.style.display='none';
+      proctorSection.style.gridTemplateColumns='1fr';
+      statusText.className='warn';
+      statusText.textContent=`No, exam starts at ${examSchedule.label}.`;
+      if(verifyBox) verifyBox.style.display='none';
+      startBtn.style.display='none';
+    }
+
+    if(examLocked){
+      showLockedExam();
+    } else if(!TESTING_MODE_OPEN_EXAMS) {
+      setupCam();
+    }
+
+    function qa(q, A, B, C, D){ return { t:q, opts:[`A. ${A}`, `B. ${B}`, `C. ${C}`, `D. ${D}`] }; }
+    const THIRD_SEMESTER_QUESTION_ROWS = {
+      'data visualization': `
+What is the primary purpose of data visualization?|Data storage|Data cleaning|Presenting information visually|Data encryption
+Which chart is best for comparing categories?|Pie chart|Bar chart|Scatter plot|Histogram
+Which chart is best for showing trends over time?|Line chart|Pie chart|Heat map|Bubble chart
+What does a pie chart represent?|Correlation|Parts of a whole|Frequency distribution|Project timeline
+Which chart is used to show frequency distribution?|Histogram|Line chart|Tree map|Radar chart
+What is the main purpose of a scatter plot?|Showing trends|Showing relationships between variables|Showing percentages|Showing schedules
+Which tool is popular for business visualization?|Tableau|Photoshop|Tally|Notepad
+KPI stands for:|Key Process Indicator|Key Product Indicator|Key Performance Indicator|Knowledge Performance Indicator
+Which chart is commonly used for percentages?|Pie chart|Bubble chart|Histogram|Scatter plot
+Which is a Microsoft BI tool?|Tableau|Power BI|Canva|SAP
+What is a dashboard?|Data warehouse|Visual display of key information|Spreadsheet|Database
+Which color scheme is suitable for categorical data?|Sequential|Diverging|Qualitative|Monochrome
+What is chart junk?|Important visuals|Unnecessary visual clutter|Data labels|Color themes
+Which chart is useful for project scheduling?|Pie chart|Gantt chart|Histogram|Bubble chart
+Heat maps use colors to show:|Shapes|Data intensity|Project status|Time duration
+Which chart represents hierarchical data?|Scatter plot|Tree map|Pie chart|Histogram
+Which chart compares multiple trends?|Multi-line chart|Pie chart|Radar chart|Gauge chart
+Legends in charts are used for:|Data storage|Explaining colors and symbols|Data filtering|Data coding
+Which graph is best for correlation analysis?|Scatter plot|Pie chart|Histogram|Area chart
+BI stands for:|Business Information|Business Intelligence|Basic Intelligence|Business Integration
+Waterfall charts are mainly used for:|Showing cumulative effect|Showing percentages|Showing frequencies|Showing relationships
+Drill-down analysis means:|Zooming into detailed data|Printing reports|Deleting records|Compressing files
+Which visualization is best for geographic data?|Maps|Pie charts|Histograms|Bubble charts
+Data storytelling combines visuals with:|Coding|Narratives|Databases|Encryption
+Bubble charts use bubble size to represent:|Categories|Additional variable|Labels|Time
+Labels in charts help to:|Decorate charts|Identify data points|Remove errors|Encrypt data
+Which chart becomes ineffective with too many categories?|Pie chart|Bar chart|Line chart|Scatter plot
+Real-time visualization means:|Static reporting|Live updating data visuals|Printed reports|Archived data
+Which chart is commonly used for stock trends?|Line chart|Pie chart|Histogram|Radar chart
+Which improves readability in charts?|Too many colors|Clear labels|Excessive animation|Complex patterns
+Histograms display:|Categories|Frequency distribution|Geographic locations|Relationships
+Which chart compares values across categories?|Bar chart|Heat map|Scatter plot|Tree map
+Dashboards are useful for:|Real-time monitoring|Data deletion|File storage|Coding
+Which chart has a circular shape?|Pie chart|Histogram|Scatter plot|Area chart
+Filters in dashboards are used to:|Delete charts|View specific data|Encrypt reports|Add animation
+Which company developed Power BI?|Google|Microsoft|IBM|Oracle
+A choropleth map is a:|3D chart|Color-coded map|Pie diagram|Bubble graph
+Gauge charts are used for:|Comparing categories|Measuring progress toward target|Showing frequencies|Showing trends
+Stacked bar charts are useful for:|Showing parts across time|Correlation analysis|Frequency distribution|Project management
+First step in visualization process is:|Coding|Understanding data|Printing reports|Choosing colors
+Which chart is best for continuous data?|Histogram|Pie chart|Donut chart|Gauge chart
+Data visualization helps managers to:|Increase storage|Make decisions quickly|Delete data|Encrypt files
+Which chart shows trends and totals together?|Combo chart|Pie chart|Histogram|Radar chart
+Interactive dashboards allow users to:|Edit databases|Interact with visuals|Delete records|Compress files
+Which chart is best for showing market share?|Pie chart|Scatter plot|Histogram|Heat map
+What is data granularity?|Data color|Level of detail in data|Data size|Data format
+Which visualization is ideal for performance comparison?|Bar chart|Pie chart|Gauge chart|Tree map
+Which chart uses rectangular areas?|Tree map|Histogram|Pie chart|Scatter plot
+Which chart is best for showing ranking?|Ordered bar chart|Pie chart|Bubble chart|Radar chart
+A line graph mainly shows:|Proportions|Trends over time|Hierarchies|Frequencies
+Which is not a visualization tool?|Tableau|Power BI|Excel|VLC Player
+Which chart is best for showing distribution?|Histogram|Pie chart|Tree map|Gantt chart
+What does a donut chart represent?|Frequency|Part-to-whole relationship|Correlation|Scheduling
+Which chart is suitable for comparing actual vs target?|Bullet chart|Pie chart|Scatter plot|Heat map
+The X-axis is usually used for:|Independent variable|Colors|Labels only|Percentages
+Which chart is useful for risk analysis?|Heat map|Pie chart|Histogram|Donut chart
+Which type of data is represented using line charts?|Time-series data|Hierarchical data|Categorical data|Geographic data
+Data visualization improves:|Decision-making|Data corruption|File duplication|Coding errors
+Which chart is best for comparing proportions?|Stacked bar chart|Scatter plot|Histogram|Gantt chart
+Which of the following is an open-source visualization tool?|Tableau Public|Power BI Pro|Qlik Sense|SAP BO
+What is visual hierarchy?|Order of importance in design|Data sorting|File management|Coding structure
+Which chart is ideal for sales trends?|Line chart|Pie chart|Histogram|Gauge chart
+What is the use of animation in dashboards?|Decoration only|Showing changes dynamically|Increasing storage|Reducing accuracy
+Which chart is useful for process flow?|Flow chart|Pie chart|Histogram|Scatter plot
+Which chart is best for comparing many variables?|Radar chart|Pie chart|Histogram|Donut chart
+What is data filtering?|Removing unnecessary data views|Encrypting files|Changing chart colors|Data deletion
+Which chart uses dots to display values?|Scatter plot|Pie chart|Histogram|Area chart
+Visualization mainly converts data into:|Audio|Graphics|Codes|Tables only
+Which chart is suitable for customer segmentation?|Scatter plot|Pie chart|Gauge chart|Gantt chart
+The main benefit of data visualization is:|Faster understanding of data|Increasing file size|Complicated analysis|Data duplication
+`,
+      'ai for business': `
+What is business analytics?|Data storage|Statistical analysis for business decisions|Product manufacturing|Employee recruitment
+Which of the following is a type of business analytics?|Descriptive analytics|Predictive analytics|Prescriptive analytics|All of the above
+What does KPI stand for?|Key Performance Indicator|Key Product Indicator|Knowledge Performance Index|Key Process Information
+Which tool is commonly used in business analytics?|Tableau|Power BI|Excel|All of the above
+What is the purpose of descriptive analytics?|Predict future outcomes|Analyze past data|Prescribe actions|Manage employees
+Predictive analytics mainly uses:|Historical data|Machine learning|Statistical models|All of the above
+Which analytics suggests actions to achieve goals?|Descriptive|Predictive|Prescriptive|Diagnostic
+What is data mining?|Collecting raw materials|Extracting useful patterns from data|Data storage|Data deletion
+Which of the following is a visualization tool?|Power BI|Tableau|QlikView|All of the above
+What is a dashboard?|Database|Visual display of business metrics|Spreadsheet|Programming language
+Which chart is best for trends over time?|Pie chart|Bar chart|Line chart|Scatter plot
+Which chart is used to compare categories?|Bar chart|Histogram|Heat map|Pie chart
+What does ROI stand for?|Return on Investment|Rate of Interest|Revenue of Industry|Return on Inventory
+Business analytics supports:|Decision making|Data encryption|Hardware maintenance|Recruitment only
+Which analytics identifies causes of problems?|Predictive|Prescriptive|Diagnostic|Descriptive
+Big data is characterized by:|Volume|Velocity|Variety|All of the above
+Which programming language is widely used in analytics?|Python|Java|C++|HTML
+What is the primary goal of business intelligence?|Entertainment|Better business decisions|Manufacturing|Coding websites
+What is forecasting?|Predicting future trends|Data storage|Data deletion|Product design
+Which of the following is a financial KPI?|Net profit margin|Customer satisfaction|Employee turnover|Market share
+Which statistical measure represents average?|Mean|Mode|Median|All of the above
+A scatter plot is mainly used for:|Distribution|Correlation analysis|Scheduling|Market share
+Which database language is used for querying?|HTML|SQL|CSS|XML
+What is ETL in analytics?|Extract, Transform, Load|Enter, Transfer, Link|Evaluate, Track, Learn|Extract, Test, Load
+Which company developed Power BI?|Google|IBM|Microsoft|Oracle
+Which analytics predicts customer behavior?|Predictive analytics|Descriptive analytics|Diagnostic analytics|Manual analytics
+Which is an example of structured data?|Images|Videos|Excel tables|Audio files
+What is data visualization?|Coding|Presenting data graphically|Data deletion|Data encryption
+Which chart shows proportions?|Pie chart|Scatter plot|Histogram|Bubble chart
+Which of the following is not a business analytics tool?|Tableau|Power BI|Photoshop|SAS
+What is machine learning?|Human learning|Computers learning from data|Database storage|File management
+Which technique is used to group similar data?|Clustering|Forecasting|Regression|Classification
+Regression analysis is used to:|Predict relationships|Delete data|Store data|Compress files
+Which chart is useful for project scheduling?|Gantt chart|Pie chart|Histogram|Bubble chart
+Which of the following is a cloud analytics platform?|Google Analytics|Azure|AWS|All of the above
+Data cleaning means:|Removing errors from data|Deleting all data|Encrypting files|Compressing reports
+Which metric measures customer loyalty?|Net Promoter Score|Gross Profit|Revenue|ROI
+Which analytics answers “What happened?”|Descriptive analytics|Predictive analytics|Prescriptive analytics|Diagnostic analytics
+Which chart is best for frequency distribution?|Histogram|Pie chart|Radar chart|Donut chart
+What is benchmarking?|Comparing performance with standards|Deleting data|Forecasting weather|Coding software
+Which tool is used for web analytics?|Google Analytics|Tableau|Tally|SAP
+Which analytics helps optimize decisions?|Prescriptive analytics|Descriptive analytics|Diagnostic analytics|None
+Which is a common source of business data?|CRM systems|ERP systems|Social media|All of the above
+What is a heat map?|Geographic map only|Color-coded data intensity display|Pie chart|Line graph
+Which chart compares actual vs target performance?|Bullet chart|Pie chart|Histogram|Area chart
+Which function does CRM perform?|Customer relationship management|Cost reduction management|Cash record maintenance|Customer revenue mapping
+What is segmentation in analytics?|Grouping customers into categories|Data deletion|Coding software|File compression
+Which analytics is most useful for forecasting sales?|Predictive analytics|Diagnostic analytics|Descriptive analytics|Manual analysis
+Which chart is ideal for comparing many categories?|Bar chart|Pie chart|Donut chart|Gauge chart
+What is the purpose of a data warehouse?|Data storage and analysis|Manufacturing|Marketing|Recruitment
+Which term refers to raw facts and figures?|Information|Knowledge|Data|Intelligence
+Which analytics technique predicts numerical values?|Regression|Clustering|Classification|Association
+What is the full form of ERP?|Enterprise Resource Planning|Employee Resource Process|Enterprise Revenue Plan|Employee Revenue Planning
+Which visualization is best for correlation?|Scatter plot|Pie chart|Heat map|Histogram
+Which chart displays hierarchy?|Tree map|Pie chart|Scatter plot|Histogram
+What is churn analysis?|Employee recruitment|Customer loss analysis|Inventory management|Product pricing
+Which of the following is a benefit of analytics?|Faster decisions|Better forecasting|Improved efficiency|All of the above
+What is A/B testing?|Comparing two alternatives|Data storage|Encryption method|Coding technique
+Which chart is useful for showing cumulative effects?|Waterfall chart|Pie chart|Bubble chart|Radar chart
+Which business area heavily uses analytics?|Marketing|Finance|HR|All of the above
+What does “data-driven decision making” mean?|Decisions based on intuition only|Decisions based on data analysis|Decisions based on guesses|Decisions without reports
+Which model predicts binary outcomes?|Logistic regression|Clustering|Histogram|Tree map
+Which tool is commonly used for spreadsheet analysis?|Excel|Photoshop|AutoCAD|VLC
+Which type of analytics is used in recommendation systems?|Predictive analytics|Descriptive analytics|Manual analytics|Diagnostic analytics
+Which metric measures profitability?|Gross profit margin|Customer satisfaction|Employee retention|Conversion rate
+What is a business model?|Framework for generating revenue|Programming language|Visualization tool|Accounting software
+Which analytics technique identifies hidden patterns?|Data mining|Forecasting|Benchmarking|Reporting
+Which chart is best for showing composition over time?|Stacked area chart|Scatter plot|Pie chart|Histogram
+Which factor is important in dashboard design?|Clarity|Simplicity|Relevance|All of the above
+The ultimate goal of business analytics is to:|Improve business performance|Increase file size|Reduce data|Replace employees
+`,
+      'financial analytics': `
+What is financial marketing?|Selling only insurance|Marketing of financial products and services|Manufacturing products|Stock auditing
+Which of the following is a financial product?|Savings account|Mutual fund|Insurance policy|All of the above
+What does CRM stand for in marketing?|Customer Relationship Management|Customer Revenue Management|Client Record Management|Customer Risk Monitoring
+Which sector mainly uses financial marketing?|Banking|Insurance|Investment firms|All of the above
+What is the main aim of financial marketing?|Customer satisfaction and profit|Manufacturing goods|Reducing employees|Data storage
+Which is a traditional banking product?|Savings account|Fixed deposit|Loan|All of the above
+What is market segmentation?|Dividing customers into groups|Deleting customers|Product manufacturing|Tax calculation
+Which marketing mix element relates to pricing?|Product|Price|Place|Promotion
+Which financial institution provides loans?|Banks|NBFCs|Credit unions|All of the above
+What does EMI stand for?|Equal Monthly Installment|Easy Money Income|Estimated Market Interest|Electronic Money Investment
+Which of the following is an investment product?|Mutual funds|Stocks|Bonds|All of the above
+What is branding in financial marketing?|Creating product identity|Manufacturing|Accounting|Recruitment
+What is customer retention?|Attracting new customers|Keeping existing customers|Selling products overseas|Reducing prices
+Which banking channel is digital?|Mobile banking|Internet banking|ATM|All of the above
+What is cross-selling?|Selling unrelated goods|Selling additional products to existing customers|Selling products internationally|Selling expired products
+Which financial service protects against risk?|Insurance|Mutual funds|Savings account|Credit card
+What is the purpose of advertising in financial marketing?|Increase awareness|Build trust|Promote services|All of the above
+Which of the following is a life insurance company in India?|LIC|SBI|Airtel|Infosys
+What is a target market?|Random customers|Specific customer group|Product warehouse|Sales office
+Which type of account earns interest?|Savings account|Current account|Loan account|Demat account
+What is financial inclusion?|Providing financial services to all sections of society|Increasing taxes|Importing money|Selling shares only
+Which card allows borrowing money from a bank?|Debit card|Credit card|ATM card|Smart card
+Which element of marketing mix involves communication?|Product|Price|Promotion|Place
+What is direct marketing?|Selling through intermediaries|Selling directly to customers|International selling|Manufacturing products
+What is customer satisfaction?|Meeting customer expectations|Increasing employee salary|Product delivery delay|Tax reduction
+Which financial product helps in retirement planning?|Pension plan|Savings account|Current account|Credit card
+What is digital marketing in finance?|Online promotion of financial services|Product manufacturing|Employee training|Tax planning
+Which institution regulates banks in India?|RBI|SEBI|IRDAI|NABARD
+What is a Demat account used for?|Holding shares electronically|Loan repayment|Insurance claims|Savings deposits
+Which is a non-banking financial institution?|NBFC|RBI|LIC|SBI
+What does SEBI regulate?|Insurance sector|Stock market|Banking loans|Agriculture
+Which insurance covers health expenses?|Health insurance|Life insurance|Vehicle insurance|Fire insurance
+What is service quality in financial marketing?|Quality of customer service|Product manufacturing quality|Tax reduction|Salary increase
+Which marketing strategy focuses on long-term relationships?|Relationship marketing|Mass marketing|Viral marketing|Direct selling
+Which financial product offers fixed returns?|Fixed deposit|Equity shares|Mutual funds|Cryptocurrency
+What is online banking?|Banking through internet|Banking only in branches|Tax collection|Loan recovery
+Which is an example of promotional activity?|Advertisement|Sales promotion|Personal selling|All of the above
+What is customer loyalty?|Repeated use of services|Product manufacturing|Tax payment|Employee retention
+Which financial product provides life coverage?|Life insurance|Savings account|Fixed deposit|Shares
+Which bank account is mainly used by businesses?|Current account|Savings account|Fixed deposit|Recurring deposit
+What is telemarketing?|Marketing through telephone|Online shopping|Banking at ATM|Product exporting
+Which factor influences customer buying behavior?|Income|Lifestyle|Age|All of the above
+What is personal selling?|Face-to-face selling|Online banking|Stock trading|Product coding
+Which is a short-term borrowing instrument?|Credit card|Mutual fund|Fixed deposit|Insurance
+What is a mutual fund?|Pooled investment vehicle|Loan account|Insurance policy|Savings account
+Which organization regulates insurance companies in India?|RBI|IRDAI|SEBI|NABARD
+What is customer acquisition?|Getting new customers|Reducing prices|Manufacturing products|Tax collection
+Which type of marketing uses social media?|Digital marketing|Rural marketing|Traditional marketing|Direct marketing
+What is financial planning?|Managing finances to meet goals|Manufacturing products|Data analysis|Employee recruitment
+Which investment has high risk and high return?|Equity shares|Fixed deposit|Savings account|Insurance
+Which bank provides agricultural credit in India?|NABARD|LIC|IRDAI|SEBI
+What is viral marketing?|Promotion spread rapidly among people|Banking regulation|Tax planning|Investment analysis
+Which type of insurance covers vehicles?|Motor insurance|Life insurance|Health insurance|Fire insurance
+What is customer feedback?|Customer opinion about services|Employee salary report|Tax return|Market share
+Which financial service helps transfer money online?|NEFT|RTGS|IMPS|All of the above
+What is a brand image?|Public perception of a brand|Product manufacturing|Tax collection|Loan approval
+Which account is suitable for salaried employees?|Savings account|Current account|Loan account|Demat account
+What is the purpose of promotion?|Increase sales|Create awareness|Attract customers|All of the above
+Which financial product is used for child education planning?|Education plan|Current account|Credit card|ATM card
+What is internet banking also called?|Online banking|Mobile recharge|Offline banking|Branch banking
+Which type of marketing focuses on rural customers?|Rural marketing|Industrial marketing|International marketing|Online marketing
+What is customer service?|Assistance provided to customers|Product manufacturing|Tax collection|Investment analysis
+Which is a benefit of digital financial marketing?|Wider reach|Lower cost|Faster communication|All of the above
+What does ATM stand for?|Automated Teller Machine|Automatic Transfer Machine|Account Transfer Method|Automated Transaction Method
+Which investment is safest among the following?|Fixed deposit|Equity shares|Cryptocurrency|Futures trading
+What is customer relationship marketing?|Building long-term customer relationships|Product coding|Manufacturing|Tax management
+Which factor is most important in financial services marketing?|Trust|Packaging|Color|Transportation
+Which bank account has unlimited transactions for businesses?|Current account|Savings account|Fixed deposit|Recurring deposit
+What is financial awareness?|Knowledge about financial products and services|Manufacturing awareness|Coding knowledge|Product storage
+The main goal of financial marketing is to:|Satisfy customer financial needs profitably|Increase taxes|Reduce employees|Manufacture products
+`,
+      'marketing analytics': `
+What is marketing analytics?|Manufacturing products|Measuring and analyzing marketing performance|Employee management|Tax planning
+Which of the following is a marketing analytics tool?|Google Analytics|Tableau|Power BI|All of the above
+What is the primary purpose of marketing analytics?|Improve decision making|Increase production|Reduce salaries|Store files
+Which metric measures website traffic?|Page views|ROI|Inventory turnover|Market share
+What does ROI stand for?|Return on Investment|Rate of Income|Revenue of Industry|Return on Inventory
+Which analytics type predicts future outcomes?|Descriptive analytics|Predictive analytics|Diagnostic analytics|Prescriptive analytics
+Which platform is commonly used for web analytics?|Google Analytics|Tally|Photoshop|SAP
+What is customer segmentation?|Grouping customers based on characteristics|Deleting customers|Product coding|Employee training
+Which metric measures customer loyalty?|Net Promoter Score|Gross Profit|ROI|Market share
+What does KPI stand for?|Key Performance Indicator|Key Process Integration|Knowledge Performance Index|Key Product Information
+Which chart is best for showing trends over time?|Pie chart|Line chart|Histogram|Bubble chart
+Which metric measures conversion success?|Conversion rate|Bounce rate|Churn rate|CTR
+What is bounce rate?|Percentage of visitors leaving quickly|Product return rate|Customer retention|Sales growth
+What does CTR stand for?|Click Through Rate|Customer Tracking Ratio|Conversion Trend Report|Click Time Ratio
+Which analytics identifies why something happened?|Diagnostic analytics|Predictive analytics|Descriptive analytics|Prescriptive analytics
+Which marketing channel uses email campaigns?|Email marketing|Print marketing|Outdoor marketing|Radio marketing
+Which social media platform is commonly used for digital marketing?|Instagram|Facebook|LinkedIn|All of the above
+What is A/B testing?|Comparing two marketing versions|Data deletion|Product coding|Inventory analysis
+What is customer acquisition cost (CAC)?|Cost to gain a new customer|Product cost|Employee salary|Advertising tax
+Which metric measures customer loss?|Churn rate|CTR|Conversion rate|ROI
+Which analytics helps optimize marketing actions?|Prescriptive analytics|Descriptive analytics|Predictive analytics|Manual analytics
+Which chart compares categories?|Bar chart|Scatter plot|Histogram|Area chart
+What is market basket analysis?|Studying products bought together|Pricing strategy|Product manufacturing|Inventory control
+Which metric measures ad effectiveness?|CTR|Inventory turnover|Production cost|Gross margin
+What is SEO?|Search Engine Optimization|Sales Engine Optimization|Search Evaluation Operation|Social Engagement Optimization
+What is SEM?|Search Engine Marketing|Sales Engagement Management|Search Evaluation Method|Social Email Marketing
+Which analytics type answers “What happened?”|Descriptive analytics|Predictive analytics|Prescriptive analytics|Diagnostic analytics
+Which platform provides website visitor analysis?|Google Analytics|Canva|AutoCAD|VLC
+Which metric measures social media engagement?|Likes and shares|Inventory ratio|Gross margin|Production rate
+What is customer lifetime value (CLV)?|Total value of a customer over time|Salary of customers|Advertising budget|Market share
+Which chart shows proportions?|Pie chart|Scatter plot|Histogram|Line graph
+What is digital marketing analytics?|Analysis of online marketing performance|Product manufacturing|Data storage|Employee management
+Which factor affects consumer behavior?|Income|Lifestyle|Age|All of the above
+What is a heat map?|Color-coded data representation|Pie chart|Financial statement|Inventory report
+Which marketing metric measures email success?|Open rate|Gross profit|Inventory turnover|Production volume
+What is lead generation?|Attracting potential customers|Product shipping|Tax calculation|Employee recruitment
+Which metric tracks website user actions?|Sessions|Inventory ratio|Debt ratio|ROI only
+Which visualization tool is used in analytics?|Tableau|Power BI|Excel|All of the above
+What is market share?|Company’s percentage of total market sales|Employee salary ratio|Tax percentage|Product quality score
+Which social media metric measures reach?|Impressions|Inventory turnover|Production cost|Debt ratio
+What is predictive analytics based on?|Historical data|Random guesses|Employee opinions|Manufacturing output
+Which analytics technique groups similar customers?|Clustering|Regression|Forecasting|Benchmarking
+What is conversion rate optimization (CRO)?|Improving website conversions|Product manufacturing|Inventory management|Employee evaluation
+Which metric measures profitability of campaigns?|ROI|Bounce rate|CTR|Churn rate
+Which type of data is collected from surveys?|Primary data|Secondary data|Structured data|Big data
+Which marketing analytics tool belongs to Microsoft?|Power BI|Tableau|Google Analytics|SAS
+What is attribution modeling?|Identifying marketing channels driving conversions|Product pricing|Employee tracking|Manufacturing process
+Which metric measures customer retention?|Retention rate|Bounce rate|CTR|Conversion rate
+Which chart is best for correlation analysis?|Scatter plot|Pie chart|Histogram|Donut chart
+Which analytics tool is free from Google?|Google Analytics|Power BI|Tableau Server|SAP
+What is sentiment analysis?|Studying customer opinions and emotions|Tax analysis|Employee evaluation|Product costing
+Which KPI measures sales growth?|Revenue growth rate|Bounce rate|CTR|Churn rate
+Which analytics method predicts sales?|Forecasting|Clustering|Benchmarking|Data cleaning
+What is remarketing?|Targeting previous website visitors|Manufacturing products again|Rehiring employees|Product redesign
+Which chart is suitable for frequency distribution?|Histogram|Pie chart|Scatter plot|Area chart
+What is engagement rate?|Measure of audience interaction|Employee attendance|Production volume|Inventory turnover
+Which metric measures ad clicks?|Click-through rate|Gross margin|Inventory ratio|Debt ratio
+What is influencer marketing?|Promotion through social media influencers|Product manufacturing|Inventory control|Banking service
+Which factor is important in dashboard design?|Clarity|Simplicity|Relevance|All of the above
+Which analytics method studies relationships between variables?|Regression analysis|Clustering|Benchmarking|Segmentation
+What is a marketing funnel?|Customer journey stages|Product pricing model|Inventory system|Tax process
+Which metric measures website engagement time?|Average session duration|Bounce rate|CTR|Conversion rate
+What is social listening?|Monitoring online conversations about a brand|Listening to radio ads|Employee meetings|Product design
+Which data type is collected from company records?|Secondary data|Primary data|Experimental data|Survey data
+What is viral marketing?|Rapid sharing of marketing messages|Product manufacturing|Inventory planning|Tax filing
+Which metric measures website exits?|Exit rate|ROI|Inventory turnover|Revenue growth
+Which marketing strategy uses personalized messages?|Target marketing|Mass marketing|Generic marketing|Offline marketing
+What is geotargeting?|Targeting users by location|Product shipping|Employee allocation|Tax collection
+Which factor improves campaign performance?|Data-driven decisions|Random advertising|Ignoring feedback|High pricing only
+The ultimate goal of marketing analytics is to:|Improve marketing effectiveness and business growth|Increase employee workload|Reduce customer interaction|Eliminate advertising
+`
+    };
+    THIRD_SEMESTER_QUESTION_ROWS['data visualisation'] = THIRD_SEMESTER_QUESTION_ROWS['data visualization'];
+    THIRD_SEMESTER_QUESTION_ROWS['ai for bussiness'] = THIRD_SEMESTER_QUESTION_ROWS['ai for business'];
+
+    function parseQuestionRows(raw){
+      return raw.trim().split('\n').filter(Boolean).map(row => {
+        const parts = row.split('|');
+        return qa(parts[0], parts[1]||'', parts[2]||'', parts[3]||'', parts[4]||'');
+      });
+    }
+
+    function getQuestionsForSubject(name){
+      const s = subjectKey(name);
+      if(THIRD_SEMESTER_QUESTION_ROWS[s]){
+        return parseQuestionRows(THIRD_SEMESTER_QUESTION_ROWS[s]);
+      }
+      if(s==='financial accounting'){
+        return [
+          qa('Financial accounting primarily focuses on:', 'Internal decision-making', 'External reporting', 'Production planning', 'Marketing analysis'),
+          qa('The main objective of financial statements is to:', 'Determine tax', 'Provide information to stakeholders', 'Prepare budgets', 'Control production'),
+          qa('Capital is shown on the:', 'Asset side', 'Liability side', 'Trading account', 'Manufacturing account'),
+          qa('Which of the following is a real account?', 'Salary account', 'Cash account', 'Rent account', 'Commission account'),
+          qa('Revenue is recognized when:', 'Cash is received', 'Sale is made', 'Budget is prepared', 'Expenses are paid'),
+          qa('Depreciation is charged because of:', 'Fall in market value', 'Wear and tear', 'Increase in value', 'Inflation'),
+          qa('Which concept assumes business is separate from the owner?', 'Going concern', 'Business entity', 'Money measurement', 'Accrual concept'),
+          qa('Prepaid expenses are classified as:', 'Asset', 'Liability', 'Expense', 'Income'),
+          qa('Goodwill is a:', 'Current asset', 'Fictitious asset', 'Tangible asset', 'Liability'),
+          qa('Cash discount is allowed for:', 'Quick payment', 'Bulk buying', 'Damaged goods', 'Credit purchases'),
+          qa('Rectification entries are passed in:', 'Ledger', 'Cash book', 'Journal proper', 'Balance sheet'),
+          qa('Depreciation method based on usage is:', 'Straight line', 'Diminishing balance', 'Units of production', 'Annuity'),
+          qa('Bank reconciliation is prepared by:', 'Supplier', 'Bank', 'Accountant', 'Government'),
+          qa('Profit =', 'Assets – liabilities', 'Income – expenses', 'Cash – bank', 'Capital – drawings'),
+          qa('Which is a cash equivalent?', 'Cheque', 'Inventory', 'Machinery', 'Patents'),
+          qa('Contingent liability is shown in:', 'Balance sheet', 'P&L account', 'Notes to accounts', 'Trading account'),
+          qa('Which is not a subsidiary book?', 'Purchase book', 'Sales book', 'Journal proper', 'Ledger'),
+          qa('Stock valuation is based on:', 'FIFO', 'LIFO', 'Weighted average', 'All the above'),
+          qa('Bank charges are:', 'Income', 'Expense', 'Asset', 'Liability'),
+          qa('Gross profit =', 'Sales – purchases', 'Sales – COGS', 'COGS – expenses', 'Sales – direct expenses'),
+          qa('A debit note is issued for:', 'Sales return', 'Purchase return', 'Payment', 'Receipt'),
+          qa('Financial statements include:', 'Trading account', 'P&L account', 'Balance sheet', 'All'),
+          qa('Capital employed =', 'Fixed assets + current assets', 'Total assets – current liabilities', 'Current assets – fixed assets', 'Cash – creditors'),
+          qa('Journal entry for prepaid rent:', 'Rent A/c Dr', 'Prepaid Rent A/c Dr', 'Cash A/c Dr', 'Capital A/c Dr'),
+          qa('Wages for installation of machinery are:', 'Revenue expense', 'Capital expense', 'Deferred revenue', 'Accrued expense'),
+          qa('Which is NOT shown in balance sheet?', 'Drawings', 'Creditors', 'Debtors', 'Cash'),
+          qa('Opening stock appears in:', 'Trading account', 'P&L account', 'Balance sheet', 'Manufacturing account'),
+          qa('Carriage outward is:', 'Direct expense', 'Indirect expense', 'Asset', 'Liability'),
+          qa('A ledger folio number is written in:', 'Journal', 'Ledger', 'Trial balance', 'None'),
+          qa('Bank reconciliation removes:', 'Timing differences', 'Arithmetical errors', 'Capital errors', 'All'),
+          qa('Return inward means:', 'Purchase return', 'Sales return', 'Expense return', 'Cash return'),
+          qa('Accounting equation is:', 'Liabilities = Assets + Capital', 'Assets = Liabilities + Capital', 'Capital = Assets × Liabilities', 'Assets = Capital – liabilities'),
+          qa('Which is a personal account?', 'Debtors', 'Machinery', 'Wages', 'Rent'),
+          qa('Income statement shows:', 'Financial position', 'Profit or loss', 'Cash movement', 'Assets only'),
+          qa('Cash flow from operating activities includes:', 'Sale of assets', 'Issue of shares', 'Interest paid', 'Dividend paid'),
+          qa('Accrual concept records:', 'Cash basis items', 'Credit transactions', 'Only expenses', 'Only income'),
+          qa('Depreciation decreases:', 'Profit', 'Asset value', 'Both A & B', 'None'),
+          qa('Inventories are valued at:', 'Cost', 'Market price', 'Cost or NRV whichever is lower', 'NRV'),
+          qa('Trade payable refers to:', 'Debtors', 'Creditors', 'Bank', 'Capital'),
+          qa('Audit ensures:', 'Profit', 'Efficiency', 'True & fair view', 'Tax savings')
+        ];
+      }
+      if(s==='organizational behaviour' || s==='organizational behavior'){
+        return [
+          qa('Organizational Behaviour deals with:', 'Human behaviour at work', 'Animals', 'Machines', 'Marketing'),
+          qa('OB is an interdisciplinary subject including:', 'Psychology', 'Sociology', 'Anthropology', 'All'),
+          qa('The main focus of OB is to improve:', 'Employee behaviour', 'Technology', 'Buildings', 'Capital'),
+          qa('The father of scientific management is:', 'F.W. Taylor', 'Mayo', 'Weber', 'Maslow'),
+          qa('Hawthorne studies emphasize:', 'Money', 'Human relations', 'Machines', 'Schedules'),
+          qa('Maslow proposed the theory of:', 'Leadership', 'Motivation', 'Learning', 'Power'),
+          qa('Highest need in Maslow’s hierarchy:', 'Safety', 'Esteem', 'Self-actualization', 'Social'),
+          qa('Theory X says employees are:', 'Hardworking', 'Lazy', 'Creative', 'Self-motivated'),
+          qa('Theory Y says employees:', 'Avoid responsibility', 'Dislike work', 'Like responsibility', 'Hate challenges'),
+          qa('Organizational culture refers to:', 'Working hours', 'Shared values', 'Machinery', 'Salary'),
+          qa('Perception is the process of:', 'Hearing', 'Seeing', 'Interpreting information', 'Sleeping'),
+          qa('Personality is:', 'Temporary', 'Permanent traits', 'Seasonal', 'Random'),
+          qa('Emotional Intelligence includes:', 'Empathy', 'Motivation', 'Self-awareness', 'All'),
+          qa('Attitude components include:', 'Cognitive', 'Affective', 'Behavioral', 'All'),
+          qa('Job satisfaction is a(n):', 'Emotion', 'Attitude', 'Skill', 'Habit'),
+          qa('Stress means:', 'Normal reaction', 'Pressure', 'Strain', 'All'),
+          qa('Eustress is:', 'Positive stress', 'Negative stress', 'Chronic stress', 'Job burnout'),
+          qa('Conflict can be:', 'Functional', 'Dysfunctional', 'Both', 'None'),
+          qa('A group created by management is:', 'Informal', 'Formal', 'Social', 'Friend group'),
+          qa('Informal groups form:', 'Autonomously', 'By order', 'By government', 'By HR'),
+          qa('Leadership refers to:', 'Communication', 'Motivation', 'Influencing people', 'Accounting'),
+          qa('Transformational leaders:', 'Inspire followers', 'Resist change', 'Punish workers', 'Follow rules only'),
+          qa('Transactional leaders use:', 'Rewards', 'Punishment', 'Both', 'None'),
+          qa('Communication is effective when:', 'Message is long', 'Understood clearly', 'Spoken loudly', 'Written only'),
+          qa('Downward communication flows:', 'Bottom to top', 'Top to bottom', 'Side to side', 'Diagonal'),
+          qa('Motivation means:', 'Inspiring action', 'Threatening', 'Punishing', 'Recording'),
+          qa('Herzberg proposed:', 'X & Y Theory', 'Two-factor theory', 'Need theory', 'Learning theory'),
+          qa('Hygiene factors include:', 'Working conditions', 'Salary', 'Policy', 'All'),
+          qa('Job enrichment means:', 'Adding more meaningful tasks', 'Adding working hours', 'Reducing tasks', 'None'),
+          qa('Job rotation means:', 'Changing roles', 'Overtime', 'Flexible leaves', 'Transfers'),
+          qa('Learning takes place through:', 'Practice', 'Observation', 'Training', 'All'),
+          qa('Organizational change means:', 'Structural shift', 'Behavioural shift', 'Both', 'None'),
+          qa('Resistance to change comes from:', 'Fear', 'Habits', 'Security needs', 'All'),
+          qa('Power is the ability to:', 'Influence others', 'Write reports', 'Do tasks', 'Sleep'),
+          qa('Coercive power is based on:', 'Respect', 'Fear', 'Knowledge', 'Wealth'),
+          qa('Expert power arises from:', 'Skill', 'Position', 'Money', 'Age'),
+          qa('Communication barriers include:', 'Noise', 'Emotions', 'Language', 'All'),
+          qa('Grapevine communication is:', 'Formal', 'Informal', 'Written', 'Vertical'),
+          qa('Organization climate refers to:', 'Weather', 'Internal work atmosphere', 'Temperature', 'Office paint'),
+          qa('Values mean:', 'Deep beliefs', 'Skills', 'Feelings', 'Habits'),
+          qa('Norms are:', 'Rules followed by a group', 'Salary levels', 'Job roles', 'Machines'),
+          qa('Groupthink means:', 'Creative thinking', 'Blind agreement', 'Team breakup', 'Leadership failure'),
+          qa('Stress management includes:', 'Yoga', 'Meditation', 'Exercise', 'All'),
+          qa('Autocratic leader:', 'Takes all decisions', 'Shares decisions', 'Gives freedom', 'Motivates only'),
+          qa('Democratic leader:', 'Orders alone', 'Participates with team', 'Ignores team', 'Uses fear'),
+          qa('Laissez-faire leader:', 'Gives full freedom', 'Controls everything', 'Punishes', 'Micromanages'),
+          qa('Team cohesiveness means:', 'Team unity', 'Team conflict', 'Team turnover', 'Team boredom'),
+          qa('Organizational politics involve:', 'Power struggles', 'Manipulation', 'Informal behaviour', 'All'),
+          qa('Decision making is:', 'Choosing best option', 'Issuing orders', 'Preparing salary', 'Motivation'),
+          qa('Employee morale means:', 'Discipline', 'Job satisfaction', 'Group spirit', 'Both B & C'),
+          qa('Discipline refers to:', 'Orderly behaviour', 'Strict rules', 'Punishment', 'Fear'),
+          qa('Performance appraisal evaluates:', 'Employee performance', 'Company profit', 'Machine performance', 'HR policies'),
+          qa('Stressors are:', 'Causes of stress', 'Results of stress', 'Solutions', 'Habits'),
+          qa('Absenteeism affects:', 'Productivity', 'Costs', 'Teamwork', 'All'),
+          qa('Organizational learning means:', 'Individual study', 'Knowledge creation & sharing', 'Exams', 'Online training'),
+          qa('Burnout means:', 'Physical exhaustion', 'Emotional exhaustion', 'Mental exhaustion', 'All'),
+          qa('Conflict resolution includes:', 'Avoiding', 'Compromising', 'Collaborating', 'All'),
+          qa('Personality is shaped by:', 'Heredity', 'Environment', 'Situation', 'All'),
+          qa('Teamwork improves:', 'Productivity', 'Creativity', 'Coordination', 'All'),
+          qa('Organizational structure shows:', 'Authority relationships', 'Floor plan', 'Furniture layout', 'Budget'),
+          qa('Leadership traits include:', 'Confidence', 'Communication', 'Integrity', 'All'),
+          qa('Perception errors include:', 'Halo effect', 'Stereotyping', 'Projection', 'All'),
+          qa('Job involvement means:', 'Commitment to job', 'Commitment to country', 'Salary satisfaction', 'Only leadership'),
+          qa('Organizational commitment means:', 'Loyalty to organization', 'Loyalty to friends', 'Loyalty to salary', 'Loyalty to place'),
+          qa('Coaching means:', 'Guiding through feedback', 'Firing', 'Punishing', 'Relaxing'),
+          qa('Mentoring means:', 'Senior helps junior', 'Junior helps senior', 'Friends guide', 'Manager trains machine'),
+          qa('Empowerment means:', 'Giving power to employees', 'Increasing salary', 'Giving holidays', 'Hiring staff'),
+          qa('Communication channels include:', 'Written', 'Oral', 'Non-verbal', 'All'),
+          qa('Organizational effectiveness means:', 'Achieving goals efficiently', 'Reducing salary', 'Hiring more people', 'Buying machines'),
+          qa('OB helps organizations to:', 'Improve productivity', 'Improve teamwork', 'Improve employee satisfaction', 'All')
+        ];
+      }
+      if(s==='managerial economic' || s==='managerial economics'){
+        return [
+          qa('Managerial economics is best described as:', 'Pure economics', 'Application of economic theory to business decisions', 'Study of national income', 'Study of government policies'),
+          qa('Which is NOT a characteristic of managerial economics?', 'Microeconomic in nature', 'Normative and prescriptive', 'Focused on decision-making', 'Concerned with national policies only'),
+          qa('Opportunity cost refers to:', 'Accounting expenses', 'The next best alternative forgone', 'Total fixed cost', 'Total variable cost'),
+          qa('Demand curve generally slopes:', 'Upward', 'Downward', 'Horizontal', 'Vertical'),
+          qa('The law of demand explains the relationship between:', 'Price and supply', 'Price and quantity demanded', 'Supply and demand', 'Cost and output'),
+          qa('Elasticity of demand measures:', 'Change in cost', 'Responsiveness of quantity demanded to price', 'Market share', 'Profit percentage'),
+          qa('If elasticity of demand = 1, demand is:', 'Perfectly elastic', 'Unit elastic', 'Inelastic', 'Perfectly inelastic'),
+          qa('Marginal cost is:', 'Cost of producing one additional unit', 'Average cost', 'Total cost', 'Fixed cost'),
+          qa('Fixed costs:', 'Vary with output', 'Remain constant in short run', 'Increase with output', 'Are zero at all output levels'),
+          qa('Variable costs:', 'Do not change', 'Change with output', 'Are sunk costs', 'Are always constant'),
+          qa('Which market has a single seller?', 'Perfect competition', 'Monopoly', 'Oligopoly', 'Monopolistic competition'),
+          qa('Under perfect competition, price is determined by:', 'Seller', 'Buyer', 'Government', 'Market forces'),
+          qa('Price discrimination is practiced in:', 'Perfect competition', 'Monopoly', 'Oligopoly', 'All markets'),
+          qa('Break-even point is where:', 'Total cost = Total revenue', 'Profit is maximized', 'Loss is maximum', 'Marginal cost = Marginal revenue'),
+          qa('Marginal revenue equals marginal cost at:', 'Profit maximum', 'Loss maximum', 'Break-even', 'Shutdown point'),
+          qa('The study of individual firms and consumers is called:', 'Microeconomics', 'Macroeconomics', 'Econometrics', 'Statistics'),
+          qa('A normal good has:', 'Negative income elasticity', 'Zero income elasticity', 'Positive income elasticity', 'Infinite elasticity'),
+          qa('Giffen goods are:', 'Luxury goods', 'Inferior goods', 'Goods with upward sloping demand curve', 'Cheap goods'),
+          qa('Kinked demand curve is associated with:', 'Perfect competition', 'Monopoly', 'Oligopoly', 'Monopsony'),
+          qa('Cross elasticity of demand refers to:', 'Relation between income and demand', 'Relation between price of related goods and demand', 'Cost and price', 'Supply and demand'),
+          qa('If two goods are substitutes, cross elasticity is:', 'Positive', 'Zero', 'Negative', 'Infinite'),
+          qa('If two goods are complements, cross elasticity is:', 'Positive', 'Zero', 'Negative', 'Infinite'),
+          qa('Sunk cost is:', 'Recoverable', 'Irrecoverable', 'Variable', 'Average cost'),
+          qa('Law of diminishing returns applies in:', 'Long run', 'Short run', 'Perfect competition', 'Monopoly'),
+          qa('In short run, at least one factor is:', 'Variable', 'Fixed', 'Zero', 'Infinite'),
+          qa('Price elasticity of supply measures:', 'Change in price', 'Responsiveness of supply to price', 'Profit change', 'Market share'),
+          qa('A firm should shut down when:', 'Price < AVC', 'Price < ATC', 'Price > MC', 'Price = MR'),
+          qa('Demand forecasting is used to predict:', 'Output', 'Future demand', 'Profit', 'Supply'),
+          qa('Regression analysis is used for:', 'Costing', 'Demand estimation', 'Advertising', 'Production'),
+          qa('The demand function shows relationship between:', 'Cost and output', 'Price and quantity demanded', 'Profit and output', 'Supply and demand'),
+          qa('Marginal product is:', 'Total output', 'Output per worker', 'Additional output from one more input', 'Zero'),
+          qa('Isoquant represents:', 'Equal cost', 'Equal output', 'Equal revenue', 'Equal profit'),
+          qa('Isocost line shows:', 'Various levels of output', 'Combinations of inputs at same cost', 'Demand curve', 'Profit curve'),
+          qa('Equilibrium of firm occurs where:', 'Isoquant touches isocost', 'Isoquant intersects supply', 'Marginal cost is zero', 'Total cost is minimum'),
+          qa('A cartel is found in:', 'Monopoly', 'Oligopoly', 'Perfect competition', 'Monopsony'),
+          qa('Penetration pricing means:', 'High initial price', 'Low initial price', 'Charging uniform price', 'Price discrimination'),
+          qa('Skimming pricing means:', 'Low initial price', 'High initial price', 'Price negotiation', 'Uniform pricing'),
+          qa('Demand curve under monopoly is:', 'Perfectly elastic', 'Downward sloping', 'Horizontal', 'Vertical'),
+          qa('Average cost is calculated as:', 'TC / Output', 'MC / Output', 'FC / Output', 'VC / Output'),
+          qa('Which is NOT a factor of production?', 'Land', 'Labour', 'Capital', 'Money'),
+          // Second block (1–30)
+          qa('Managerial Economics is a branch of:', 'Sociology', 'Economics', 'Psychology', 'Accounting'),
+          qa('Microeconomics deals with:', 'The whole economy', 'Individual units', 'International trade', 'Government budgets'),
+          qa('Opportunity cost refers to:', 'Cost of all alternatives', 'Cost of next best alternative', 'Hidden cost', 'Cost of production'),
+          qa('Law of Demand shows the relationship between:', 'Price and income', 'Price and quantity demanded', 'Income and savings', 'Supply and resources'),
+          qa('A Giffen good has:', 'Positive income effect', 'Positive price effect', 'Upward sloping demand curve', 'Perfect elasticity'),
+          qa('Elastic demand means elasticity is:', '> 1', '= 1', '< 1', 'Zero'),
+          qa('Fixed cost is:', 'Zero in long run', 'Always remains constant', 'Varies with output', 'Variable in short run'),
+          qa('AVC stands for:', 'Average Variable Cost', 'Average Value Cost', 'Actual Variable Charge', 'Average Volume Cost'),
+          qa('Marginal cost is:', 'Cost per unit', 'Change in total cost', 'Average of costs', 'Sunk cost'),
+          qa('Sunk cost is:', 'Recoverable', 'Not recoverable', 'Variable', 'Fixed only'),
+          qa('Perfect competition has:', 'One seller', 'Few sellers', 'Many buyers and sellers', 'Only buyers'),
+          qa('In monopoly, the demand curve is:', 'Perfectly elastic', 'Downward sloping', 'Horizontal', 'Vertical'),
+          qa('Price discrimination is possible in:', 'Perfect competition', 'Monopoly', 'Oligopoly', 'Duopoly'),
+          qa('Law of Supply shows relation between:', 'Income and demand', 'Price and supply', 'Demand and utility', 'Price and cost'),
+          qa('Break-even point occurs when:', 'Total cost = Total revenue', 'Profit = Revenue', 'Revenue falls', 'Costs decrease'),
+          qa('Demand forecasting helps in:', 'Production planning', 'Pricing', 'Inventory decisions', 'All of these'),
+          qa('A normal good has:', 'Negative income elasticity', 'Positive income elasticity', 'No elasticity', 'Constant elasticity'),
+          qa('Complementary goods have:', 'Positive cross elasticity', 'Negative cross elasticity', 'Zero elasticity', 'Perfect elasticity'),
+          qa('Isoquant represents:', 'Total cost', 'Equal output', 'Equal profit', 'Total revenue'),
+          qa('Marginal Revenue is:', 'Additional revenue from selling one more unit', 'Total profit', 'Average profit', 'Fixed revenue'),
+          qa('In short run, firms can change:', 'All inputs', 'Only variable inputs', 'Only fixed inputs', 'No input'),
+          qa('Oligopoly refers to:', 'One seller', 'Two sellers', 'Few sellers', 'Many sellers'),
+          qa('Kinked demand curve is used in:', 'Monopoly', 'Oligopoly', 'Perfect competition', 'Monopolistic competition'),
+          qa('Price leadership is common in:', 'Perfect competition', 'Oligopoly', 'Monopoly', 'Duopoly'),
+          qa('Cost-plus pricing is:', 'Price = Cost + Markup', 'Price + Cost', 'Cost - Profit', 'Selling at cost'),
+          qa('Utility means:', 'Satisfaction', 'Profit', 'Consumption', 'Revenue'),
+          qa('Indifference curve shows:', 'Equal cost', 'Equal consumption bundles', 'Equal production', 'Equal profit'),
+          qa('Marginal utility is:', 'Total satisfaction', 'Extra satisfaction from one more unit', 'Average satisfaction', 'Zero satisfaction'),
+          qa('If MC < MR, firm should:', 'Reduce output', 'Increase output', 'Stop production', 'Raise prices'),
+          qa('If price elasticity of demand is 0, demand is:', 'Perfectly elastic', 'Perfectly inelastic', 'Unitary elastic', 'Infinite')
+        ];
+      }
+      if(s==='marketing management' || s==='marketting management'){
+        return [
+          qa('Marketing is mainly concerned with:', 'Selling', 'Advertising', 'Satisfying customer needs', 'Packaging'),
+          qa('The term "Marketing Mix" was given by:', 'Peter Drucker', 'Philip Kotler', 'Jerome McCarthy', 'Henry Fayol'),
+          qa('The 4Ps of marketing include:', 'People, Process, Price, Promotion', 'Product, Price, Place, Promotion', 'Planning, Production, People, Price', 'None'),
+          qa('A want becomes a demand when it is backed by:', 'Need', 'Buying power', 'Desire', 'Utility'),
+          qa('Market segmentation refers to:', 'Dividing the market into small homogeneous groups', 'Increasing production', 'Lowering price', 'Advertising'),
+          qa('Target marketing means:', 'Selecting the entire market', 'Selecting one or more segments', 'Selling only online', 'Opening new stores'),
+          qa('Positioning refers to:', 'Developing a product', 'Creating brand identity in consumers minds', 'Pricing decisions', 'Distribution decision'),
+          qa('Consumer behaviour is influenced by:', 'Cultural factors', 'Social factors', 'Personal factors', 'All of these'),
+          qa('Product life cycle does NOT include:', 'Introduction', 'Growth', 'Decline', 'Rebirth'),
+          qa('The strongest type of brand loyalty is:', 'Brand recognition', 'Brand preference', 'Brand insistence', 'Brand awareness'),
+          qa('Skimming pricing is used when:', 'High initial price is set', 'Product is old', 'Market is competitive', 'Cost is low'),
+          qa('Penetration pricing means:', 'High price initially', 'Very low initial price', 'No price', 'Free samples'),
+          qa('Packaging functions include:', 'Protection', 'Promotion', 'Convenience', 'All'),
+          qa('A convenience product is:', 'High priced', 'Bought frequently', 'Rarely purchased', 'Requires high involvement'),
+          qa('A shopping product is:', 'Low involvement', 'Frequently bought', 'Compared based on attributes', 'Impulse purchase'),
+          qa('Distribution channel refers to:', 'Route from producer to consumer', 'Warehouse', 'Advertisement', 'Target audience'),
+          qa('Wholesalers mainly:', 'Sell to final consumers', 'Sell to retailers', 'Advertise products', 'Manufacture goods'),
+          qa('Promotion mix includes:', 'Advertising', 'Sales promotion', 'Personal selling', 'All of these'),
+          qa('Personal selling involves:', 'Face-to-face communication', 'Only phone calls', 'Only emails', 'Only advertising'),
+          qa('IMC stands for:', 'Integrated Marketing Communication', 'International Market Channel', 'Indian Marketing Council', 'Internal Market Communication'),
+          qa('Market research includes:', 'Data collection', 'Data analysis', 'Interpretation', 'All of these'),
+          qa('Primary data is collected through:', 'Interviews', 'Questionnaires', 'Observation', 'All'),
+          qa('Secondary data includes:', 'Journals', 'Reports', 'Websites', 'All'),
+          qa('Branding helps in:', 'Identification', 'Loyalty', 'Differentiation', 'All'),
+          qa('A trademark is:', 'Legal protection for brand', 'A product', 'A label', 'A package'),
+          qa('A new product is:', 'Modified product', 'Completely new invention', 'Improvement of existing', 'All'),
+          qa('Test marketing occurs in:', 'Idea screening', 'Development', 'Commercialization', 'Limited markets'),
+          qa('Supply chain management focuses on:', 'Only production', 'Only sales', 'Flow of goods and information', 'Advertising'),
+          qa('B2B market means:', 'Business to buyer', 'Business to business', 'Buyer to business', 'Business to bank'),
+          qa('B2C market means:', 'Business to customer', 'Business to government', 'Customer to business', 'None'),
+          qa('Customer value means:', 'Cost only', 'Benefits minus cost', 'Price only', 'Profits'),
+          qa('CRM stands for:', 'Customer Relationship Management', 'Consumer Research Model', 'Channel Resource Management', 'Customer Reward Mechanism'),
+          qa('A mission statement describes:', 'Future goals', 'Long-term direction', 'Purpose of organization', 'Sales strategy'),
+          qa('Market share measures:', 'Company\'s production', 'Company\'s sales compared to industry', 'Company\'s profits', 'Number of employees'),
+          qa('A core product is:', 'Basic benefit', 'Actual physical product', 'Packaging', 'Warranty'),
+          qa('A product line is:', 'Single product', 'Group of related products', 'Unrelated products', 'Only services'),
+          qa('A service is:', 'Tangible', 'Intangible', 'Perishable', 'Both B & C'),
+          qa('7Ps are used for:', 'Goods', 'Services', 'Agriculture', 'Import'),
+          qa('Retailers include:', 'Supermarkets', 'Kirana stores', 'Online sellers', 'All'),
+          qa('Advertisement aims to:', 'Inform', 'Persuade', 'Remind', 'All'),
+          qa('The best pricing method for new innovative products:', 'Cost-plus pricing', 'Skimming pricing', 'Penetration', 'Psychological'),
+          qa('Sales forecasting is used to:', 'Predict future sales', 'Predict demand', 'Plan production', 'All'),
+          qa('A brand ambassador helps to:', 'Increase price', 'Promote the brand', 'Reduce taxes', 'Identify market'),
+          qa('Market potential means:', 'Maximum possible sales', 'Minimum sales', 'Market share', 'Sales revenue'),
+          qa('Customer satisfaction is:', 'Meeting expectations', 'Exceeding expectations', 'Both', 'None'),
+          qa('Green marketing focuses on:', 'Eco-friendly practices', 'Social media', 'Costs', 'Profits only'),
+          qa('Digital marketing includes:', 'SEO', 'Social media', 'Email marketing', 'All'),
+          qa('Viral marketing means:', 'Paid promotions', 'Word-of-mouth via internet', 'High cost ads', 'Banners'),
+          qa('Product differentiation means:', 'Making product unique', 'Reducing quality', 'Reducing features', 'Eliminating brand'),
+          qa('The most expensive promotion tool:', 'Advertising', 'Personal selling', 'Sales promotion', 'Public relations'),
+          qa('Public relations aims to:', 'Maintain goodwill', 'Increase price', 'Improve packaging', 'None'),
+          qa('Customer retention means:', 'Keeping customers for long term', 'Increasing prices', 'Selling new products only', 'None'),
+          qa('A brand\'s personality refers to:', 'Human traits associated with brand', 'Physical product', 'Price', 'Warranty'),
+          qa('Market penetration means:', 'Entering new market', 'Increasing sales in existing market', 'Launching new products', 'Research'),
+          qa('Diversification means:', 'Adding new products into new markets', 'Reducing products', 'Rebranding', 'Pricing strategy'),
+          qa('A product warranty is:', 'Guarantee of performance', 'Packaging', 'Label', 'Brand name'),
+          qa('A label provides:', 'Identification', 'Information', 'Description', 'All'),
+          qa('Online marketing is also called:', 'Internet marketing', 'E-marketing', 'Digital marketing', 'All'),
+          qa('The first step in new product development is:', 'Idea generation', 'Testing', 'Launching', 'Screening'),
+          qa('Market demand means:', 'Total demand for product', 'Individual demand', 'Company demand', 'Seasonal demand'),
+          qa('Marketing concept focuses on:', 'Customers', 'Production', 'Profits', 'Costs'),
+          qa('Consumer buying behaviour includes:', 'Problem recognition', 'Information search', 'Purchase decision', 'All'),
+          qa('A reference group is:', 'Friends & family influencing buying', 'Government', 'Competitors', 'Retailers'),
+          qa('Lifestyle refers to:', 'Way of living', 'Age', 'Price', 'Needs'),
+          qa('Perishability is a feature of:', 'Goods', 'Machines', 'Services', 'Packaging'),
+          qa('E-commerce means:', 'Electronic business', 'Government selling', 'Wholesale trade', 'Retail stores'),
+          qa('Direct marketing includes:', 'Telemarketing', 'Emailing', 'SMS', 'All'),
+          qa('Sales quota means:', 'Sales targets', 'Market share', 'Prices', 'Profits'),
+          qa('A product mix is:', 'All product lines', 'Single product', 'One segment', 'One brand'),
+          qa('A core principle of marketing is:', 'Customer satisfaction', 'Low cost', 'High cost', 'Government regulation'),
+          qa('Which of the following best describes market segmentation?', 'Dividing the market into small, profitable territories', 'Dividing the market based on similar needs or characteristics', 'Selecting the most profitable product line', 'Changing the target market frequently'),
+          qa('Positioning primarily refers to:', 'The physical location of the product in the store', 'Creating a distinct image of the product in the customer’s mind', 'Differentiating products by price', 'Selecting new distribution channels'),
+          qa('In the BCG matrix, a product with high market share and low market growth is:', 'Question Mark', 'Dog', 'Cash Cow', 'Star'),
+          qa('A company following a market skimming pricing strategy aims to:', 'Quickly penetrate the mass market', 'Set a high price initially and lower it later', 'Match competitors’ prices', 'Price below the cost'),
+          qa('Which of the following is NOT part of the Marketing Mix (7Ps)?', 'People', 'Process', 'Productivity', 'Physical Evidence'),
+          qa('When a firm differentiates products only through branding without changing features, it is using:', 'Functional differentiation', 'Perceptual differentiation', 'Behavioral segmentation', 'Mass marketing strategy'),
+          qa('In Porter’s Five Forces Model, the strongest force affecting competition is usually:', 'Supplier power', 'Buyer power', 'Threat of substitutes', 'Industry rivalry'),
+          qa('The demand that exists because of demand for another product is called:', 'Direct demand', 'Derived demand', 'Latent demand', 'Negative demand'),
+          qa('A marketing strategy focused on long-term customer relationships is known as:', 'Transaction marketing', 'Relationship marketing', 'Mass marketing', 'Counter marketing'),
+          qa('Which stage in the PLC (Product Life Cycle) has highest promotional expenditure?', 'Introduction', 'Growth', 'Maturity', 'Decline'),
+          qa('When a firm charges different prices for the same product to different buyers, it is using:', 'Variable pricing', 'Bundle pricing', 'Price discrimination', 'Penetration pricing'),
+          qa('The main objective of integrated marketing communication (IMC) is:', 'Increase distribution', 'Maintain uniform message across channels', 'Reduce product costs', 'Improve promotional budgeting'),
+          qa('Which of the following is a psychographic segmentation variable?', 'Age', 'Income', 'Lifestyle', 'Region'),
+          qa('Selective demand advertising focuses on:', 'Building primary category demand', 'Promoting a specific brand', 'Reducing competitor visibility', 'Promoting discounts'),
+          qa('A firm offering a low-priced, low-margin product but selling in huge volume uses:', 'Differentiation strategy', 'Cost leadership strategy', 'Focus strategy', 'Market skimming strategy'),
+          qa('A distribution channel where products flow directly from producer to consumer is:', 'Zero-level channel', 'One-level channel', 'Two-level channel', 'Reverse channel'),
+          qa('The core product refers to:', 'Physical attributes', 'Actual design', 'Basic benefit or need fulfilled', 'After-sales service'),
+          qa('When a company introduces new products to existing markets, it uses:', 'Market penetration', 'Product development', 'Diversification', 'Market development'),
+          qa('The break-even point occurs when:', 'Profit = Zero', 'Cost = Zero', 'Price = Cost + Margin', 'Revenue = Average cost'),
+          qa('The AIDA model does NOT include:', 'Attention', 'Decision', 'Interest', 'Action'),
+          qa('A company’s value proposition mainly focuses on:', 'Reducing cost of production', 'Customer benefits vs. price', 'Employer brand', 'HR strategy'),
+          qa('Which pricing method adds a fixed amount to the product’s cost?', 'Value-based pricing', 'Competition-based pricing', 'Cost-plus pricing', 'Dynamic pricing'),
+          qa('A brand that is legally registered and protected is called:', 'Brand mark', 'Trademark', 'Generic brand', 'Private label brand'),
+          qa('Push strategy focuses on:', 'Advertising directly to customers', 'Encouraging channel partners to stock and sell', 'Skipping intermediaries', 'Social media campaigns only'),
+          qa('Customer lifetime value (CLV) focuses on:', 'One-time purchase value', 'Total profit from a customer over time', 'Cost to acquire customers', 'Annual sales'),
+          qa('When a market has many buyers and sellers selling identical products, it is:', 'Monopoly', 'Oligopoly', 'Perfect competition', 'Monopolistic competition'),
+          qa('Which of the following reduces channel conflict?', 'Different pricing across retailers', 'Offering exclusive territories', 'Adding more intermediaries', 'Allowing parallel import'),
+          qa('In segmentation, measurable criteria ensures:', 'Segment is easy to reach', 'Segment size and purchasing power can be quantified', 'Segment has low competition', 'Segment is unique'),
+          qa('Competitive parity budgeting is related to:', 'Setting promotion budget based on competitors', 'Setting price equal to competition', 'Matching distribution intensity', 'Equalizing product features'),
+          qa('When a company uses two or more brands on a single product, it is:', 'Private branding', 'Family branding', 'Co-branding', 'Generic branding')
+        ];
+      }
+      
+      // Default: 70 placeholders
+      return Array.from({length:70},(_,i)=>({ t:`Question ${i+1}: Placeholder.`, opts:['A','B','C','D'] }));
+    }
+    function shuffleQuestions(list){
+      const shuffled = list.slice();
+      for(let i=shuffled.length-1; i>0; i--){
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+      return shuffled;
+    }
+
+    const questions = shuffleQuestions(getQuestionsForSubject(subject));
+    const TOTAL_QUESTIONS = questions.length;
+
+    let idx=0; let timerId=null; let endAt=0; let answers=new Array(TOTAL_QUESTIONS).fill(null);
+
+    const qText=document.getElementById('questionText');
+    const optsEl=document.getElementById('options');
+    const qProgress=document.getElementById('qProgress');
+    const timerEl=document.getElementById('timer');
+    const finishMsg=document.getElementById('finishMsg');
+    const nextBtn=document.getElementById('nextBtn');
+    const prevBtn=document.getElementById('prevBtn');
+
+    function renderQ(){
+      if(idx>=TOTAL_QUESTIONS){ finish(); return; }
+      const q=questions[idx];
+      qText.textContent=q.t;
+      qProgress.textContent=`Question ${idx+1} / ${TOTAL_QUESTIONS}`;
+      optsEl.innerHTML='';
+      optsEl.style.pointerEvents='';
+      nextBtn.style.display='none';
+      // Show/hide Previous button
+      prevBtn.style.display = idx > 0 ? 'flex' : 'none';
+      q.opts.forEach((o,i)=>{
+        const b=document.createElement('button'); b.className='opt'; b.textContent=o;
+        // Restore saved selection if any
+        if(answers[idx] === i) b.classList.add('selected');
+        b.onclick=()=>{
+          Array.from(optsEl.children).forEach(ch=>{ ch.classList.remove('selected'); });
+          b.classList.add('selected');
+          answers[idx] = i;
+          nextBtn.style.display='none';
+          optsEl.style.pointerEvents='none';
+
+          if(idx===TOTAL_QUESTIONS-1){
+            setTimeout(finish, 180);
+          } else {
+            setTimeout(()=>{
+              idx++;
+              renderQ();
+            }, 180);
+          }
+        };
+        optsEl.appendChild(b);
+      });
+      // Show Next if already answered
+      if(answers[idx] !== null) nextBtn.style.display='inline-flex';
+    }
+
+    function startTimer(){
+      endAt=Date.now()+90*60*1000;
+      timerId=setInterval(()=>{
+        const left=Math.max(0,endAt-Date.now());
+        const m=Math.floor(left/60000); const s=Math.floor((left%60000)/1000);
+        timerEl.textContent=`${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+        if(left<=0){ finish(); }
+      },500);
+    }
+
+    function celebrate(){
+      const canvas=document.createElement('canvas');
+      canvas.style.position='fixed';
+      canvas.style.inset='0';
+      canvas.style.pointerEvents='none';
+      canvas.width=window.innerWidth; canvas.height=window.innerHeight;
+      document.body.appendChild(canvas);
+      const ctx=canvas.getContext('2d');
+      const colors=['#ff6b6b','#f6c90e','#4ecdc4','#5f27cd','#54a0ff','#1dd1a1'];
+      const parts=Array.from({length:150},()=>({
+        x:Math.random()*canvas.width,
+        y:-20-Math.random()*canvas.height,
+        r:4+Math.random()*6,
+        vx:-2+Math.random()*4,
+        vy:2+Math.random()*3,
+        a:Math.random()*Math.PI*2,
+        va:-0.1+Math.random()*0.2,
+        c:colors[Math.floor(Math.random()*colors.length)]
+      }));
+      let t=0; const dur=3000; // 3s
+      function loop(ts){
+        t+=16; ctx.clearRect(0,0,canvas.width,canvas.height);
+        parts.forEach(p=>{
+          p.x+=p.vx; p.y+=p.vy; p.a+=p.va; p.vy+=0.03;
+          ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.a);
+          ctx.fillStyle=p.c; ctx.fillRect(-p.r/2,-p.r/2,p.r,p.r);
+          ctx.restore();
+        });
+        if(t<dur) requestAnimationFrame(loop); else canvas.remove();
+      }
+      requestAnimationFrame(loop);
+    }
+
+    function finish(){
+      if(timerId) clearInterval(timerId);
+      // show header & footer back
+      const hp=document.getElementById('header-placeholder'); if(hp) hp.style.display='';
+      const fp=document.getElementById('footer-placeholder'); if(fp) fp.style.display='';
+      // hide mini cam
+      const miniCam=document.getElementById('miniCam'); if(miniCam) miniCam.style.display='none';
+      // clear question UI
+      qText.textContent=''; optsEl.innerHTML=''; qProgress.textContent='';
+      // show message
+      finishMsg.textContent='Congratulations! All the best.';
+      finishMsg.style.display='block';
+      // celebrate
+      celebrate();
+      // mark subject completed for exams page
+      try{ localStorage.setItem('exam_completed_'+completionSubjectName(subject), '1'); }catch(e){}
+      // redirect back to exams list so all subjects are visible and the finished one shows Completed
+      setTimeout(()=>{ window.location.href = 'exams.html?v=15'; }, 2500);
+    }
+
+    nextBtn.addEventListener('click',()=>{ idx++; renderQ(); });
+    prevBtn.addEventListener('click',()=>{ idx--; renderQ(); });
+
+    function startExam(){
+      if(timerId) return;
+      proctorSection.style.display='none';
+      examSection.style.display='block';
+      miniCam.style.display='block';
+      setFaceWarning(true);
+      setupCam();
+      if(typeof renderQ === 'function' && typeof startTimer === 'function'){
+        renderQ(); startTimer();
+      } else {
+        console.error('renderQ or startTimer not defined');
+      }
+    }
+
+    startBtn.addEventListener('click', startExam);
+
+    if(TESTING_MODE_OPEN_EXAMS && !examLocked){
+      startExam();
+    }
+  </script>
+</body>
+</html>

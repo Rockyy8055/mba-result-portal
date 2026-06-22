@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2nd Semester OSL Videos - Online MANIPAL</title>
+    <link rel="stylesheet" href="styles.css">
+    <style>
+        .videos-section {
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 20px;
+        }
+        
+        .videos-container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+        
+        .videos-header {
+            background: linear-gradient(135deg, #ff8c00, #ff6b35);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+        
+        .videos-header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+            font-weight: bold;
+        }
+        
+        .videos-header p {
+            font-size: 1.2em;
+            opacity: 0.9;
+        }
+        
+        .videos-content {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 30px;
+            padding: 30px;
+        }
+        
+        .main-video-section {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 25px;
+        }
+        
+        .video-player {
+            width: 100%;
+            height: 400px;
+            background: #000;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-size: 1.2em;
+            margin-bottom: 20px;
+        }
+        
+        .video-title {
+            font-size: 1.5em;
+            font-weight: bold;
+            color: #333;
+            margin-bottom: 10px;
+        }
+        
+        .video-description {
+            color: #666;
+            line-height: 1.6;
+        }
+        
+        .video-playlist {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 25px;
+        }
+        
+        .playlist-title {
+            font-size: 1.3em;
+            font-weight: bold;
+            color: #333;
+            margin-bottom: 20px;
+            border-bottom: 2px solid #ff8c00;
+            padding-bottom: 10px;
+        }
+        
+        .video-item {
+            display: flex;
+            align-items: center;
+            padding: 15px;
+            margin-bottom: 10px;
+            background: white;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            border-left: 4px solid transparent;
+        }
+        
+        .video-item:hover {
+            transform: translateX(5px);
+            border-left-color: #ff8c00;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+        }
+        
+        .video-item.active {
+            border-left-color: #ff8c00;
+            background: #fff3e0;
+        }
+        
+        .video-thumbnail {
+            width: 80px;
+            height: 60px;
+            background: #ddd;
+            border-radius: 5px;
+            margin-right: 15px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #666;
+            font-size: 0.9em;
+        }
+        
+        .video-info h4 {
+            font-size: 1em;
+            color: #333;
+            margin-bottom: 5px;
+        }
+        
+        .video-info p {
+            font-size: 0.9em;
+            color: #666;
+        }
+        
+        .back-btn {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            background: #ff8c00;
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 25px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.3s ease;
+            z-index: 1000;
+        }
+        
+        .back-btn:hover {
+            background: #e67e00;
+            transform: scale(1.05);
+        }
+        
+        @media (max-width: 768px) {
+            .videos-content {
+                grid-template-columns: 1fr;
+                gap: 20px;
+                padding: 20px;
+            }
+            
+            .video-player {
+                height: 250px;
+            }
+            
+            .videos-header h1 {
+                font-size: 2em;
+            }
+            
+            .back-btn {
+                top: 10px;
+                left: 10px;
+                padding: 10px 15px;
+                font-size: 0.9em;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- Back Button -->
+    <button class="back-btn" onclick="window.location.href='index.html'">← Back to Home</button>
+
+    <!-- Include Header -->
+    <div id="header-placeholder"></div>
+
+    <!-- Videos Section -->
+    <div class="videos-section">
+        <div class="videos-container">
+            <div class="videos-header">
+                <h1>2nd Semester OSL Videos</h1>
+                <p>Continue your learning journey with our comprehensive video lectures</p>
+            </div>
+            
+            <div class="videos-content">
+                <div class="main-video-section">
+                    <div class="video-player" id="mainVideo">
+                        <div style="text-align: center;">
+                            <div style="font-size: 3em; margin-bottom: 10px;">▶️</div>
+                            <div>Click on a video from the playlist to start learning</div>
+                        </div>
+                    </div>
+                    <div class="video-title" id="videoTitle">Select a video to begin</div>
+                    <div class="video-description" id="videoDescription">
+                        Choose from our curated collection of 2nd semester MBA videos covering advanced business analytics, strategic management, and more.
+                    </div>
+                </div>
+                
+                <div class="video-playlist">
+                    <div class="playlist-title">Course Videos</div>
+                    
+                    <div class="video-item active" onclick="playVideo(0)">
+                        <div class="video-thumbnail">📊</div>
+                        <div class="video-info">
+                            <h4>Advanced Business Analytics</h4>
+                            <p>Duration: 45 min</p>
+                        </div>
+                    </div>
+                    
+                    <div class="video-item" onclick="playVideo(1)">
+                        <div class="video-thumbnail">📈</div>
+                        <div class="video-info">
+                            <h4>Strategic Management</h4>
+                            <p>Duration: 52 min</p>
+                        </div>
+                    </div>
+                    
+                    <div class="video-item" onclick="playVideo(2)">
+                        <div class="video-thumbnail">💼</div>
+                        <div class="video-info">
+                            <h4>Financial Management</h4>
+                            <p>Duration: 38 min</p>
+                        </div>
+                    </div>
+                    
+                    <div class="video-item" onclick="playVideo(3)">
+                        <div class="video-thumbnail">🌐</div>
+                        <div class="video-info">
+                            <h4>Digital Marketing</h4>
+                            <p>Duration: 41 min</p>
+                        </div>
+                    </div>
+                    
+                    <div class="video-item" onclick="playVideo(4)">
+                        <div class="video-thumbnail">📋</div>
+                        <div class="video-info">
+                            <h4>Operations Management</h4>
+                            <p>Duration: 47 min</p>
+                        </div>
+                    </div>
+                    
+                    <div class="video-item" onclick="playVideo(5)">
+                        <div class="video-thumbnail">👥</div>
+                        <div class="video-info">
+                            <h4>Leadership Skills</h4>
+                            <p>Duration: 35 min</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Include Footer -->
+    <div id="footer-placeholder"></div>
+
+    <script>
+        // Load header and footer
+        fetch('header.html')
+            .then(response => response.text())
+            .then(data => {
+                document.getElementById('header-placeholder').innerHTML = data;
+            });
+        
+        fetch('footer.html')
+            .then(response => response.text())
+            .then(data => {
+                document.getElementById('footer-placeholder').innerHTML = data;
+            });
+        
+        // Video data with YouTube links
+        const videos = [
+            {
+                title: "Advanced Business Analytics",
+                description: "Learn advanced techniques in business analytics including predictive modeling, data visualization, and statistical analysis. This comprehensive lecture covers real-world applications and case studies.",
+                duration: "45 min",
+                thumbnail: "📊",
+                youtubeId: "8mGTaub8n_8" // Business Analytics YouTube video
+            },
+            {
+                title: "Strategic Management",
+                description: "Explore strategic management concepts, competitive analysis, and strategic planning frameworks. Understand how organizations develop and implement effective strategies.",
+                duration: "52 min",
+                thumbnail: "📈",
+                youtubeId: "5xD2JLleGqk" // Strategic Management YouTube video
+            },
+            {
+                title: "Financial Management",
+                description: "Master financial management principles including capital budgeting, risk assessment, and financial planning. Learn to make informed financial decisions for business growth.",
+                duration: "38 min",
+                thumbnail: "💼",
+                youtubeId: "2xr2HuwHlg8" // Replace with your YouTube video ID
+            },
+            {
+                title: "Digital Marketing",
+                description: "Discover modern digital marketing strategies, social media marketing, SEO, and content marketing. Learn to create effective digital marketing campaigns.",
+                duration: "41 min",
+                thumbnail: "🌐",
+                youtubeId: "RNh8VHc8qkk" // Replace with your YouTube video ID
+            },
+            {
+                title: "Operations Management",
+                description: "Understand operations management, supply chain optimization, quality control, and process improvement. Learn to enhance organizational efficiency.",
+                duration: "47 min",
+                thumbnail: "📋",
+                youtubeId: "l-MnHBREzG8" // Replace with your YouTube video ID
+            },
+            {
+                title: "Leadership Skills",
+                description: "Develop essential leadership skills including team management, communication, decision-making, and emotional intelligence for effective leadership.",
+                duration: "35 min",
+                thumbnail: "👥",
+                youtubeId: "jiPYQd_EWvU" // Replace with your YouTube video ID
+            }
+        ];
+        
+        function playVideo(index) {
+            const video = videos[index];
+            const mainVideo = document.getElementById('mainVideo');
+            const videoTitle = document.getElementById('videoTitle');
+            const videoDescription = document.getElementById('videoDescription');
+            
+            // Update video player with YouTube embed
+            mainVideo.innerHTML = `
+                <iframe 
+                    width="100%" 
+                    height="100%" 
+                    src="https://www.youtube.com/embed/${video.youtubeId}?autoplay=1" 
+                    frameborder="0" 
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" 
+                    allowfullscreen
+                    style="border-radius: 10px;">
+                </iframe>
+            `;
+            
+            // Update title and description
+            videoTitle.textContent = video.title;
+            videoDescription.textContent = video.description;
+            
+            // Update active state
+            document.querySelectorAll('.video-item').forEach(item => {
+                item.classList.remove('active');
+            });
+            event.currentTarget.classList.add('active');
+        }
+    </script>
+</body>
+</html>
