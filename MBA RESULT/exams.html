@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Exams - Online MANIPAL</title>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    .page-wrap { padding: 30px 30px; }
+    .exams-title { font-size: 2.2rem; font-weight: 800; color: #333; text-align: center; margin-bottom: 24px; }
+    .exam-grid { display: grid; grid-template-columns: repeat(2, minmax(240px, 1fr)); gap: 20px; max-width: 900px; margin: 0 auto; }
+    .exam-card { background: #fff; border-radius: 10px; box-shadow: 0 8px 25px rgba(0,0,0,0.15); padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+    .exam-subject { font-size: 1.25rem; font-weight: 800; color: #ff8c00; }
+    .exam-meta { color: #333; font-weight: 600; }
+    .exam-actions { display: flex; gap: 10px; margin-top: 8px; }
+    .exam-btn { padding: 10px 16px; border: none; border-radius: 6px; background: #ff8c00; color: #fff; font-weight: 700; cursor: pointer; transition: opacity .2s ease; text-decoration: none; text-align: center; }
+    .exam-btn:hover { opacity: .85; }
+    .exam-btn.completed { background: #28a745; cursor: default; }
+    .exam-note { font-size: 0.9rem; color: #666; }
+
+    @media (max-width: 640px) { .exam-grid { grid-template-columns: 1fr; } }
+
+    /* Login modal */
+    .modal-backdrop { position:fixed; inset:0; background:rgba(0,0,0,.5); display:none; align-items:center; justify-content:center; z-index:999; }
+    .modal { width: 90%; max-width: 520px; background:#fff; border-radius:12px; box-shadow:0 10px 35px rgba(0,0,0,.25); overflow:hidden; }
+    .modal-header { padding:16px 20px; font-weight:800; color:#333; border-bottom:1px solid #eee; }
+    .modal-body { padding:20px; }
+    .modal-actions { padding:16px 20px; display:flex; gap:10px; justify-content:flex-end; border-top:1px solid #eee; }
+    .field { margin-bottom:14px; }
+    .field label { display:block; font-weight:700; color:#555; margin-bottom:6px; }
+    .field input { width:100%; padding:10px 12px; border:2px solid #ddd; border-radius:6px; font-size:15px; }
+    .btn { padding:10px 14px; border:none; border-radius:6px; background:#ff8c00; color:#fff; font-weight:700; cursor:pointer; }
+    .btn.secondary { background:#6c757d; }
+  </style>
+</head>
+<body>
+  <div id="header-placeholder"></div>
+
+  <main class="page-wrap">
+    <h1 class="exams-title">Upcoming Exams</h1>
+
+    <section class="exam-grid">
+      <article class="exam-card" data-start="2026-06-23T11:00:00" data-start-label="June 23, 2026 at 11:00 AM">
+        <div class="exam-subject">Data Visualization</div>
+        <div class="exam-meta">Date: Jun 23, 2026 • Time: 11:00 AM</div>
+        <div class="exam-note">Duration: 90 minutes • 70 questions</div>
+        <div class="exam-actions">
+          <a class="exam-btn" href="proctor.html?subject=Data%20Visualization&date=Jun%2023%2C%202026&time=11%3A00%20AM">Open</a>
+        </div>
+      </article>
+
+      <article class="exam-card" data-start="2026-06-23T23:45:00" data-start-label="June 23, 2026 at 11:45 PM">
+        <div class="exam-subject">AI for Business</div>
+        <div class="exam-meta">Date: Jun 23, 2026 • Time: 11:45 PM</div>
+        <div class="exam-note">Duration: 90 minutes • 70 questions</div>
+        <div class="exam-actions">
+          <a class="exam-btn" href="proctor.html?subject=AI%20for%20Business&date=Jun%2023%2C%202026&time=11%3A45%20PM">Open</a>
+        </div>
+      </article>
+
+      <article class="exam-card" data-start="2026-06-23T14:15:00" data-start-label="June 23, 2026 at 2:15 PM">
+        <div class="exam-subject">Financial Analytics</div>
+        <div class="exam-meta">Date: Jun 23, 2026 • Time: 2:15 PM</div>
+        <div class="exam-note">Duration: 90 minutes • 70 questions</div>
+        <div class="exam-actions">
+          <a class="exam-btn" href="proctor.html?subject=Financial%20Analytics&date=Jun%2023%2C%202026&time=2%3A15%20PM">Open</a>
+        </div>
+      </article>
+
+      <article class="exam-card" data-start="2026-06-23T15:30:00" data-start-label="June 23, 2026 at 3:30 PM">
+        <div class="exam-subject">Marketing Analytics</div>
+        <div class="exam-meta">Date: Jun 23, 2026 • Time: 3:30 PM</div>
+        <div class="exam-note">Duration: 90 minutes • 70 questions</div>
+        <div class="exam-actions">
+          <a class="exam-btn" href="proctor.html?subject=Marketing%20Analytics&date=Jun%2023%2C%202026&time=3%3A30%20PM">Open</a>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <!-- Login Modal -->
+  <div id="loginModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal">
+      <div class="modal-header">Student Login</div>
+      <div class="modal-body">
+        <div class="field">
+          <label for="lm_user">Username</label>
+          <input id="lm_user" type="text" placeholder="Enter your username" />
+        </div>
+        <div class="field">
+          <label for="lm_pass">Password</label>
+          <input id="lm_pass" type="password" placeholder="Enter your password" />
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="lm_cancel" class="btn secondary" type="button">Cancel</button>
+        <button id="lm_next" class="btn" type="button">Next</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Load header only (footer removed on exams page)
+    fetch('header.html').then(r => r.text()).then(html => { document.getElementById('header-placeholder').innerHTML = html; });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      const TESTING_MODE_OPEN_EXAMS = true;
+
+      function markCompleted(card){
+        if(TESTING_MODE_OPEN_EXAMS) return;
+        const subjectEl = card.querySelector('.exam-subject');
+        const actionsEl = card.querySelector('.exam-actions');
+        if(!subjectEl || !actionsEl) return;
+        const subject = subjectEl.textContent.trim();
+        const isDone = localStorage.getItem('exam_completed_'+subject) === '1';
+        if(isDone){
+          actionsEl.innerHTML = '<span class="exam-btn completed">Completed</span>';
+        }
+      }
+
+      document.querySelectorAll('.exam-card').forEach(card => {
+        markCompleted(card);
+        const link = card.querySelector('.exam-actions a.exam-btn');
+        if(!link) return;
+
+        link.addEventListener('click', e => {
+          e.preventDefault();
+          if(link.textContent.trim().toLowerCase() !== 'open') return;
+          window.location.href = link.href;
+        });
+      });
+
+      window.addEventListener('storage', () => {
+        document.querySelectorAll('.exam-card').forEach(markCompleted);
+      });
+      window.addEventListener('focus', () => {
+        document.querySelectorAll('.exam-card').forEach(markCompleted);
+      });
+    });
+  </script>
+</body>
+</html>
